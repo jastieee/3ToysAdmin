@@ -1,0 +1,353 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'env.dart';
+
+class DBResult {
+  final bool success;
+  final String message;
+  final Map<String, dynamic>? data;
+
+  const DBResult({
+    required this.success,
+    required this.message,
+    this.data,
+  });
+}
+
+class DBService {
+  DBService._();
+  static final DBService instance = DBService._();
+
+  // ── Shared helpers ─────────────────────────────────────────────────────
+
+  Future<DBResult> _post(String url, Map<String, dynamic> body) async {
+    try {
+      final response = await http
+          .post(Uri.parse(url),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body))
+          .timeout(const Duration(seconds: 30));
+
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Server returned unexpected response '
+              '(HTTP ${response.statusCode}). '
+              'Check that the PHP file exists and Apache is running.',
+        );
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } on http.ClientException catch (e) {
+      return DBResult(success: false, message: 'Cannot reach server. Is XAMPP running? (${e.message})');
+    } on FormatException {
+      return DBResult(success: false, message: 'Server returned invalid data. Check PHP error logs.');
+    } catch (e) {
+      return DBResult(success: false, message: 'Error: $e');
+    }
+  }
+
+  Future<DBResult> _request(String method, String url, Map<String, dynamic> body) async {
+    try {
+      final request = http.Request(method, Uri.parse(url))
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode(body);
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final response = await http.Response.fromStream(streamed);
+
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(success: false, message: 'Server error (HTTP ${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } on http.ClientException catch (e) {
+      return DBResult(success: false, message: 'Network error: ${e.message}');
+    } on FormatException {
+      return DBResult(success: false, message: 'Invalid server response.');
+    } catch (e) {
+      return DBResult(success: false, message: 'Error: $e');
+    }
+  }
+
+  // ── LOGIN ──────────────────────────────────────────────────────────────
+
+  Future<DBResult> login({required String username, required String password}) async {
+    final result = await _post(ENV.LOGIN_URL, {'username': username, 'password': password});
+    if (result.success) {
+      return DBResult(
+        success: true,
+        message: result.data?['message'] ?? 'Login successful',
+        data: result.data?['user'] as Map<String, dynamic>?,
+      );
+    }
+    return result;
+  }
+
+  // ── DASHBOARD ──────────────────────────────────────────────────────────
+
+  Future<DBResult> fetchDashboard() async {
+    try {
+      final response = await http
+          .get(Uri.parse(ENV.DASHBOARD_URL))
+          .timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(success: false, message: 'Dashboard: unexpected server response (HTTP ${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(success: decoded['success'] == true, message: decoded['message'] ?? '', data: decoded);
+    } on http.ClientException catch (e) {
+      return DBResult(success: false, message: 'Cannot reach dashboard. (${e.message})');
+    } on FormatException {
+      return DBResult(success: false, message: 'Dashboard returned invalid data.');
+    } catch (e) {
+      return DBResult(success: false, message: 'Dashboard error: $e');
+    }
+  }
+
+  // ── USER MANAGEMENT ────────────────────────────────────────────────────
+
+  /// Fetch all users, roles, and modules
+  Future<DBResult> fetchUsers() async {
+    try {
+      final response = await http
+          .get(Uri.parse(ENV.USERS_URL))
+          .timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(success: false, message: 'Users: unexpected response (HTTP ${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(success: decoded['success'] == true, message: decoded['message'] ?? '', data: decoded);
+    } catch (e) {
+      return DBResult(success: false, message: 'Fetch users error: $e');
+    }
+  }
+
+  /// Create a new user
+  /// permissions = [{'module_id': int, 'can_access': bool}, ...]
+  Future<DBResult> createUser({
+    required String username,
+    required String password,
+    required String fullName,
+    required String email,
+    required int roleId,
+    int? storeId,
+    required List<Map<String, dynamic>> permissions,
+    int performedBy = 0,
+  }) =>
+      _post(ENV.USERS_URL, {
+        'username': username,
+        'password': password,
+        'full_name': fullName,
+        'email': email,
+        'role_id': roleId,
+        if (storeId != null) 'store_id': storeId,
+        'permissions': permissions,
+        'performed_by': performedBy,
+      });
+
+  /// Update existing user
+  Future<DBResult> updateUser({
+    required int userId,
+    String? fullName,
+    String? email,
+    int? roleId,
+    int? storeId,
+    List<Map<String, dynamic>>? permissions,
+    int performedBy = 0,
+  }) =>
+      _request('PUT', ENV.USERS_URL, {
+        'user_id': userId,
+        if (fullName != null) 'full_name': fullName,
+        if (email != null) 'email': email,
+        if (roleId != null) 'role_id': roleId,
+        if (storeId != null) 'store_id': storeId,
+        if (permissions != null) 'permissions': permissions,
+        'performed_by': performedBy,
+      });
+
+  /// Activate or deactivate a user
+  Future<DBResult> toggleUserActive({
+    required int userId,
+    required bool isActive,
+    int performedBy = 0,
+  }) =>
+      _request('PATCH', ENV.USERS_URL, {
+        'user_id': userId,
+        'is_active': isActive,
+        'performed_by': performedBy,
+      });
+
+  /// Delete a user
+  Future<DBResult> deleteUser({required int userId, int performedBy = 0}) =>
+      _request('DELETE', ENV.USERS_URL, {'user_id': userId, 'performed_by': performedBy});
+
+  Future<DBResult> fetchProducts({String search = '', String category = ''}) async {
+    try {
+      final params = <String, String>{};
+      if (search.isNotEmpty)   params['search']   = search;
+      if (category.isNotEmpty) params['category']  = category;
+
+      final uri = Uri.parse(ENV.PRODUCTS_URL).replace(queryParameters: params.isEmpty ? null : params);
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Products: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data:    decoded,
+      );
+    } on http.ClientException catch (e) {
+      return DBResult(success: false, message: 'Cannot reach products API. (${e.message})');
+    } on FormatException {
+      return DBResult(success: false, message: 'Products returned invalid data.');
+    } catch (e) {
+      return DBResult(success: false, message: 'Products error: $e');
+    }
+  }
+
+  Future<DBResult> createProduct({
+    required String productCode,
+    required String description,
+    String uom         = '',
+    String category    = '',
+    int    performedBy = 0,
+  }) =>
+      _post(ENV.PRODUCTS_URL, {
+        'product_code':        productCode,
+        'item_description':    description,
+        'unit_of_measurement': uom,
+        'category':            category,
+        'performed_by':        performedBy,
+      });
+
+  /// Update an existing product
+  Future<DBResult> updateProduct({
+    required String productCode,
+    String? description,
+    String? uom,
+    String? category,
+    int     performedBy = 0,
+  }) =>
+      _request('PUT', ENV.PRODUCTS_URL, {
+        'product_code':                           productCode,
+        if (description != null) 'item_description':    description,
+        if (uom         != null) 'unit_of_measurement': uom,
+        if (category    != null) 'category':             category,
+        'performed_by':                           performedBy,
+      });
+
+  /// Delete a product (server will reject if stock records exist)
+  Future<DBResult> deleteProduct({
+    required String productCode,
+    int performedBy = 0,
+  }) =>
+      _request('DELETE', ENV.PRODUCTS_URL, {
+        'product_code': productCode,
+        'performed_by': performedBy,
+      });
+
+  // ── INVENTORY ──────────────────────────────────────────────────────────────
+
+  /// Fetch warehouse + store inventory in one call
+  Future<DBResult> fetchInventory({String view = 'both'}) async {
+    try {
+      final uri = Uri.parse(ENV.INVENTORY_URL).replace(queryParameters: {'view': view});
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(success: false,
+            message: 'Inventory: unexpected response (HTTP ${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data:    decoded,
+      );
+    } on http.ClientException catch (e) {
+      return DBResult(success: false, message: 'Cannot reach inventory API. (${e.message})');
+    } on FormatException {
+      return DBResult(success: false, message: 'Inventory returned invalid data.');
+    } catch (e) {
+      return DBResult(success: false, message: 'Inventory error: $e');
+    }
+  }
+
+  /// Add (or upsert) a stock entry.
+  /// [target] = 'warehouse' or 'store'
+  Future<DBResult> addInventoryEntry({
+    required String target,
+    required String productCode,
+    required int    quantity,
+    required double unitPrice,
+    int? warehouseId,
+    int? storeId,
+    int  performedBy = 0,
+  }) =>
+      _post(ENV.INVENTORY_URL, {
+        'target':        target,
+        'product_code':  productCode,
+        'quantity':      quantity,
+        'unit_price':    unitPrice,
+        if (warehouseId != null) 'warehouse_id': warehouseId,
+        if (storeId     != null) 'store_id':     storeId,
+        'performed_by':  performedBy,
+      });
+
+  /// Update quantity / price of an existing stock entry.
+  Future<DBResult> updateInventoryEntry({
+    required String target,
+    required String productCode,
+    int?    quantity,
+    double? unitPrice,
+    int?    warehouseId,
+    int?    storeId,
+    int     performedBy = 0,
+  }) =>
+      _request('PUT', ENV.INVENTORY_URL, {
+        'target':       target,
+        'product_code': productCode,
+        if (target == 'warehouse' && quantity  != null) 'quantity':          quantity,
+        if (target == 'store'     && quantity  != null) 'quantity_in_stock': quantity,
+        if (unitPrice   != null) 'unit_price':    unitPrice,
+        if (warehouseId != null) 'warehouse_id':  warehouseId,
+        if (storeId     != null) 'store_id':      storeId,
+        'performed_by': performedBy,
+      });
+
+  /// Remove a stock entry from warehouse or store.
+  Future<DBResult> deleteInventoryEntry({
+    required String target,
+    required String productCode,
+    int? warehouseId,
+    int? storeId,
+    int  performedBy = 0,
+  }) =>
+      _request('DELETE', ENV.INVENTORY_URL, {
+        'target':       target,
+        'product_code': productCode,
+        if (warehouseId != null) 'warehouse_id': warehouseId,
+        if (storeId     != null) 'store_id':     storeId,
+        'performed_by': performedBy,
+      });
+}
+
