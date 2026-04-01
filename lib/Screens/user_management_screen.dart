@@ -47,6 +47,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   List<Map<String, dynamic>> _users   = [];
   List<Map<String, dynamic>> _roles   = [];
   List<Map<String, dynamic>> _modules = [];
+  List<Map<String, dynamic>> _stores = [];
 
   String _searchQuery = '';
   String _roleFilter  = 'all'; // 'all' or role_name
@@ -70,6 +71,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         _users   = _toList(result.data?['users']);
         _roles   = _toList(result.data?['roles']);
         _modules = _toList(result.data?['modules']);
+        _stores = _toList(result.data?['stores']);
+
       } else {
         _error = result.message;
       }
@@ -138,6 +141,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         existing: existing,
         roles: _roles,
         modules: _modules,
+        stores: _stores,
         currentUserId: _currentUserId,
       ),
     );
@@ -412,9 +416,10 @@ class _UserFormDialog extends StatefulWidget {
   final Map<String, dynamic>? existing;
   final List<Map<String, dynamic>> roles;
   final List<Map<String, dynamic>> modules;
+  final List<Map<String, dynamic>> stores;
   final int currentUserId;
   const _UserFormDialog({this.existing, required this.roles,
-    required this.modules, required this.currentUserId});
+    required this.modules, required this.stores, required this.currentUserId});
 
   @override
   State<_UserFormDialog> createState() => _UserFormDialogState();
@@ -430,6 +435,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
   bool   _saving      = false;
   String? _errorMsg;
   bool   _obscurePass = true;
+  int? _selectedStoreId;
 
   bool get _isEdit => widget.existing != null;
 
@@ -442,6 +448,8 @@ class _UserFormDialogState extends State<_UserFormDialog> {
     _fullName = TextEditingController(text: e?['full_name'] ?? '');
     _email    = TextEditingController(text: e?['email']    ?? '');
     _selectedRoleId = e?['role_id'] as int?;
+    _selectedStoreId = e?['store_id'] as int?;
+
 
     // Pre-fill permissions from existing user
     if (e != null) {
@@ -484,6 +492,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         fullName:    _fullName.text.trim(),
         email:       _email.text.trim(),
         roleId:      _selectedRoleId,
+        storeId: _selectedStoreId,
         permissions: permsList,
         performedBy: widget.currentUserId,
       );
@@ -493,6 +502,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         password:    _password.text,
         fullName:    _fullName.text.trim(),
         email:       _email.text.trim(),
+        storeId: _selectedStoreId,
         roleId:      _selectedRoleId!,
         permissions: permsList,
         performedBy: widget.currentUserId,
@@ -606,6 +616,60 @@ class _UserFormDialogState extends State<_UserFormDialog> {
               ),
               const SizedBox(height: 20),
 
+              // ADD after the role Wrap and its SizedBox:
+              const SizedBox(height: 20),
+              const _Label('Assigned Store'),
+              const SizedBox(height: 8),
+              if (widget.stores.isEmpty)
+                const Text('No stores available',
+                    style: TextStyle(color: _textLo, fontSize: 12))
+              else
+                Wrap(
+                  spacing: 8, runSpacing: 8,
+                  children: [
+                    // None option
+                    ChoiceChip(
+                      label: const Text('None'),
+                      selected: _selectedStoreId == null,
+                      selectedColor: _blue.withOpacity(0.2),
+                      labelStyle: TextStyle(
+                          color: _selectedStoreId == null ? _blue : _textLo,
+                          fontWeight: _selectedStoreId == null ? FontWeight.w600 : FontWeight.normal,
+                          fontSize: 13),
+                      backgroundColor: _bg,
+                      side: BorderSide(
+                          color: _selectedStoreId == null ? _blue.withOpacity(0.5) : _border),
+                      onSelected: (_) => setState(() => _selectedStoreId = null),
+                    ),
+                    ...widget.stores.map((s) {
+                      final id       = s['store_id']   as int;
+                      final name     = s['store_name'] as String? ?? '';
+                      final address  = s['address']    as String? ?? '';
+                      final selected = _selectedStoreId == id;
+                      return ChoiceChip(
+                        label: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(name, style: TextStyle(
+                                color: selected ? _green : _textHi,
+                                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                                fontSize: 13)),
+                            if (address.isNotEmpty)
+                              Text(address, style: const TextStyle(
+                                  color: _textLo, fontSize: 10)),
+                          ],
+                        ),
+                        selected: selected,
+                        selectedColor: _green.withOpacity(0.15),
+                        backgroundColor: _bg,
+                        side: BorderSide(
+                            color: selected ? _green.withOpacity(0.5) : _border),
+                        onSelected: (_) => setState(() => _selectedStoreId = id),
+                      );
+                    }),
+                  ],
+                ),
               // Module permissions — real modules from DB
               const _Label('Module Permissions'),
               const SizedBox(height: 4),

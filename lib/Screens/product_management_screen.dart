@@ -32,7 +32,6 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
   List<String>               _categories = [];
 
   String _searchQuery    = '';
-  String _categoryFilter = 'all';
 
   bool get _isWindows {
     try { return !kIsWeb && Platform.isWindows; } catch (_) { return false; }
@@ -51,7 +50,6 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
       _loading = false;
       if (result.success) {
         _products   = _toList(result.data?['products']);
-        _categories = _toStrList(result.data?['categories']);
       } else {
         _error = result.message;
       }
@@ -66,14 +64,11 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
 
   // ── Filtered list ─────────────────────────────────────────────────────────
   List<Map<String, dynamic>> get _filtered => _products.where((p) {
-    final cat        = (p['category'] as String? ?? '').toLowerCase();
-    final matchCat   = _categoryFilter == 'all' || cat == _categoryFilter.toLowerCase();
     final q          = _searchQuery.toLowerCase();
     final matchQuery = q.isEmpty ||
         (p['product_code']     as String? ?? '').toLowerCase().contains(q) ||
-        (p['item_description'] as String? ?? '').toLowerCase().contains(q) ||
-        cat.contains(q);
-    return matchCat && matchQuery;
+        (p['item_description'] as String? ?? '').toLowerCase().contains(q);
+    return matchQuery;
   }).toList();
 
   // ── Delete ────────────────────────────────────────────────────────────────
@@ -187,12 +182,6 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _SearchBar(onChanged: (v) => setState(() => _searchQuery = v)),
-      const SizedBox(height: 12),
-      _CategoryChips(
-        categories: _categories,
-        selected:   _categoryFilter,
-        onChanged:  (v) => setState(() => _categoryFilter = v),
-      ),
     ]),
   );
 
@@ -200,14 +189,11 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
   Widget _buildStats() {
     final total    = _products.length;
     final filtered = _filtered.length;
-    final withCat  = _products.where((p) => (p['category'] as String? ?? '').isNotEmpty).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 4),
       child: Wrap(spacing: 8, runSpacing: 8, children: [
         _MiniStat(label: 'Total Products', value: '$total',    color: _blue),
         _MiniStat(label: 'Showing',        value: '$filtered', color: _teal),
-        _MiniStat(label: 'Categorised',    value: '$withCat',  color: _green),
-        _MiniStat(label: 'Categories',     value: '${_categories.length}', color: _amber),
       ]),
     );
   }
@@ -231,8 +217,8 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
               child: Row(children: const [
                 Expanded(flex: 2, child: _TH('PRODUCT CODE')),
                 Expanded(flex: 5, child: _TH('DESCRIPTION')),
-                Expanded(flex: 2, child: _TH('CATEGORY')),
-                Expanded(flex: 2, child: _TH('UOM')),
+                Expanded(flex: 2, child: _TH('UNIT PRICE')),
+
                 Expanded(flex: 2, child: _TH('WH STOCK')),
                 Expanded(flex: 2, child: _TH('STORE STOCK')),
                 SizedBox(width: 80, child: _TH('ACTIONS')),
@@ -302,8 +288,7 @@ class _TableRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final whStock    = product['warehouse_stock'] as int? ?? 0;
     final storeStock = product['store_stock']     as int? ?? 0;
-    final cat        = (product['category'] as String? ?? '').trim();
-    final uom        = (product['unit_of_measurement'] as String? ?? '').trim();
+    final unitPrice = product['unit_price'] as double? ?? 0.0;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -314,11 +299,8 @@ class _TableRow extends StatelessWidget {
         Expanded(flex: 5, child: Text((product['item_description'] as String? ?? '').trim(),
             style: const TextStyle(color: _textHi, fontSize: 13),
             overflow: TextOverflow.ellipsis)),
-        Expanded(flex: 2, child: cat.isNotEmpty
-            ? _CategoryBadge(cat)
-            : Text('—', style: const TextStyle(color: _textLo, fontSize: 12))),
-        Expanded(flex: 2, child: Text(uom.isNotEmpty ? uom : '—',
-            style: const TextStyle(color: _textLo, fontSize: 12))),
+        Expanded(flex: 2, child: Text('₱${unitPrice.toStringAsFixed(2)}',
+            style: const TextStyle(color: _amber, fontSize: 13, fontWeight: FontWeight.w600))),
         Expanded(flex: 2, child: _StockChip(value: whStock,    label: 'WH')),
         Expanded(flex: 2, child: _StockChip(value: storeStock, label: 'ST')),
         SizedBox(width: 80, child: Row(children: [
@@ -343,8 +325,7 @@ class _ProductCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final code       = product['product_code']        as String? ?? '';
     final desc       = (product['item_description']   as String? ?? '').trim();
-    final cat        = (product['category']            as String? ?? '').trim();
-    final uom        = (product['unit_of_measurement'] as String? ?? '').trim();
+    final unitPrice = product['unit_price'] as double? ?? 0.0;
     final whStock    = product['warehouse_stock']      as int? ?? 0;
     final storeStock = product['store_stock']          as int? ?? 0;
 
@@ -381,11 +362,9 @@ class _ProductCard extends StatelessWidget {
             style: const TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
         const SizedBox(height: 10),
 
-        // Category + UOM badges
-        Wrap(spacing: 6, runSpacing: 4, children: [
-          if (cat.isNotEmpty) _CategoryBadge(cat),
-          if (uom.isNotEmpty) _UomBadge(uom),
-        ]),
+        Text('₱${unitPrice.toStringAsFixed(2)}',
+            style: const TextStyle(color: _amber, fontSize: 15, fontWeight: FontWeight.w700)),
+
         const SizedBox(height: 12),
 
         // Stock info
@@ -421,8 +400,8 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
   final _formKey        = GlobalKey<FormState>();
   late final _codeCtrl  = TextEditingController(text: widget.existing?['product_code']        as String? ?? '');
   late final _descCtrl  = TextEditingController(text: (widget.existing?['item_description']   as String? ?? '').trim());
-  late final _uomCtrl   = TextEditingController(text: (widget.existing?['unit_of_measurement'] as String? ?? '').trim());
-  late final _catCtrl   = TextEditingController(text: (widget.existing?['category']            as String? ?? '').trim());
+  late final _priceCtrl = TextEditingController(
+      text: (widget.existing?['unit_price'] as double? ?? 0.0).toStringAsFixed(2));
 
   bool    _saving = false;
   String? _error;
@@ -432,7 +411,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
   @override
   void dispose() {
     _codeCtrl.dispose(); _descCtrl.dispose();
-    _uomCtrl.dispose();  _catCtrl.dispose();
+    _priceCtrl.dispose();
     super.dispose();
   }
 
@@ -445,16 +424,16 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
       result = await DBService.instance.updateProduct(
         productCode:       _codeCtrl.text.trim().toUpperCase(),
         description:       _descCtrl.text.trim(),
-        uom:               _uomCtrl.text.trim(),
-        category:          _catCtrl.text.trim(),
+        unitPrice: double.tryParse(_priceCtrl.text.trim()) ?? 0.0,
+
         performedBy:       widget.currentUserId,
       );
     } else {
       result = await DBService.instance.createProduct(
         productCode:  _codeCtrl.text.trim().toUpperCase(),
         description:  _descCtrl.text.trim(),
-        uom:          _uomCtrl.text.trim(),
-        category:     _catCtrl.text.trim(),
+        unitPrice: double.tryParse(_priceCtrl.text.trim()) ?? 0.0,
+
         performedBy:  widget.currentUserId,
       );
     }
@@ -527,75 +506,18 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
                 const SizedBox(height: 16),
 
                 // UOM + Category in a row on wide screens
-                Row(children: [
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const _Label('Unit of Measurement'),
-                    const SizedBox(height: 6),
-                    _Field(
-                      controller: _uomCtrl,
-                      hint:        'e.g. PCS, KG, CTN',
-                      icon:        Icons.straighten_rounded,
-                    ),
-                  ])),
-                  const SizedBox(width: 12),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const _Label('Category'),
-                    const SizedBox(height: 6),
-                    // Autocomplete from existing categories
-                    Autocomplete<String>(
-                      initialValue: TextEditingValue(text: _catCtrl.text),
-                      optionsBuilder: (v) {
-                        if (v.text.isEmpty) return widget.categories;
-                        return widget.categories.where(
-                                (c) => c.toLowerCase().contains(v.text.toLowerCase()));
-                      },
-                      onSelected: (s) => _catCtrl.text = s,
-                      fieldViewBuilder: (ctx, ctrl, focus, submit) {
-                        // sync autocomplete controller with our controller
-                        ctrl.text = _catCtrl.text;
-                        ctrl.addListener(() => _catCtrl.text = ctrl.text);
-                        return TextFormField(
-                          controller: ctrl,
-                          focusNode:  focus,
-                          style: const TextStyle(color: _textHi, fontSize: 14),
-                          decoration: InputDecoration(
-                            hintText:  'e.g. Canned Goods',
-                            hintStyle: const TextStyle(color: _textLo, fontSize: 13),
-                            prefixIcon: const Icon(Icons.category_outlined, color: _textLo, size: 18),
-                            filled:    true,
-                            fillColor: Colors.white.withOpacity(0.04),
-                            border:         OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: _border)),
-                            enabledBorder:  OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: _border)),
-                            focusedBorder:  OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-                                borderSide: const BorderSide(color: _blue, width: 1.5)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                          ),
-                        );
-                      },
-                      optionsViewBuilder: (ctx, onSel, options) => Align(
-                        alignment: Alignment.topLeft,
-                        child: Material(
-                          color: _surface,
-                          elevation: 4,
-                          borderRadius: BorderRadius.circular(10),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 160, maxWidth: 200),
-                            child: ListView(padding: EdgeInsets.zero,
-                              children: options.map((o) => ListTile(
-                                dense: true,
-                                title: Text(o, style: const TextStyle(color: _textHi, fontSize: 13)),
-                                onTap: () => onSel(o),
-                              )).toList(),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ])),
-                ]),
-
+            _Label('Unit Price *'),
+            const SizedBox(height: 6),
+            _Field(
+              controller: _priceCtrl,
+              hint:        '0.00',
+              icon:        Icons.price_change_outlined,
+              validator:   (v) {
+                if (v == null || v.trim().isEmpty) return 'Required';
+                if (double.tryParse(v.trim()) == null) return 'Enter a valid number';
+                return null;
+              },
+            ),
                 // Error
                 if (_error != null) ...[
                   const SizedBox(height: 16),
@@ -651,39 +573,6 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Reusable small widgets
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _CategoryBadge extends StatelessWidget {
-  final String label;
-  const _CategoryBadge(this.label);
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: _amber.withOpacity(0.12),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: _amber.withOpacity(0.35)),
-    ),
-    child: Text(label, style: const TextStyle(color: _amber, fontSize: 11, fontWeight: FontWeight.w600)),
-  );
-}
-
-class _UomBadge extends StatelessWidget {
-  final String label;
-  const _UomBadge(this.label);
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: _teal.withOpacity(0.12),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: _teal.withOpacity(0.35)),
-    ),
-    child: Text(label, style: const TextStyle(color: _teal, fontSize: 11, fontWeight: FontWeight.w500)),
-  );
-}
 
 class _StockChip extends StatelessWidget {
   final int value; final String label;

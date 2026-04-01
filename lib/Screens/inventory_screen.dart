@@ -34,11 +34,14 @@ class _InventoryScreenState extends State<InventoryScreen>
 
   List<Map<String, dynamic>> _warehouse   = [];
   List<Map<String, dynamic>> _store       = [];
-  List<Map<String, dynamic>> _warehouses  = []; // dropdown options
-  List<Map<String, dynamic>> _stores      = []; // dropdown options
+  List<Map<String, dynamic>> _warehouses  = [];
+  List<Map<String, dynamic>> _stores      = [];
 
   String _searchWarehouse = '';
   String _searchStore     = '';
+
+  int? _selectedWarehouseId;
+  int? _selectedStoreId;
 
   bool get _isWindows {
     try { return !kIsWeb && Platform.isWindows; } catch (_) { return false; }
@@ -75,18 +78,20 @@ class _InventoryScreenState extends State<InventoryScreen>
   // ── Filtered ──────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> get _filteredWarehouse => _warehouse.where((r) {
     final q = _searchWarehouse.toLowerCase();
+    if (_selectedWarehouseId != null &&
+        r['warehouse_id'] != _selectedWarehouseId) return false;
     return q.isEmpty ||
         (r['product_code']     as String? ?? '').toLowerCase().contains(q) ||
-        (r['item_description'] as String? ?? '').toLowerCase().contains(q) ||
-        (r['category']         as String? ?? '').toLowerCase().contains(q);
+        (r['item_description'] as String? ?? '').toLowerCase().contains(q);
   }).toList();
 
   List<Map<String, dynamic>> get _filteredStore => _store.where((r) {
     final q = _searchStore.toLowerCase();
+    if (_selectedStoreId != null &&
+        r['store_id'] != _selectedStoreId) return false;
     return q.isEmpty ||
         (r['product_code']     as String? ?? '').toLowerCase().contains(q) ||
-        (r['item_description'] as String? ?? '').toLowerCase().contains(q) ||
-        (r['category']         as String? ?? '').toLowerCase().contains(q);
+        (r['item_description'] as String? ?? '').toLowerCase().contains(q);
   }).toList();
 
   // ── Snack ─────────────────────────────────────────────────────────────────
@@ -176,24 +181,30 @@ class _InventoryScreenState extends State<InventoryScreen>
           controller: _tabs,
           children: [
             _WarehouseTab(
-              items:      _filteredWarehouse,
-              allItems:   _warehouse,
-              isWindows:  _isWindows,
-              onSearch:   (v) => setState(() => _searchWarehouse = v),
-              onAdd:      () => _openForm(target: 'warehouse'),
-              onEdit:     (item) => _openForm(target: 'warehouse', existing: item),
-              onDelete:   (item) => _confirmDelete(target: 'warehouse', item: item),
-              onRefresh:  _load,
+              items:               _filteredWarehouse,
+              allItems:            _warehouse,
+              isWindows:           _isWindows,
+              onSearch:            (v) => setState(() => _searchWarehouse = v),
+              onAdd:               () => _openForm(target: 'warehouse'),
+              onEdit:              (item) => _openForm(target: 'warehouse', existing: item),
+              onDelete:            (item) => _confirmDelete(target: 'warehouse', item: item),
+              onRefresh:           _load,
+              selectedWarehouseId: _selectedWarehouseId,
+              warehouses:          _warehouses,
+              onWarehouseFilter:   (id) => setState(() => _selectedWarehouseId = id),
             ),
             _StoreTab(
-              items:      _filteredStore,
-              allItems:   _store,
-              isWindows:  _isWindows,
-              onSearch:   (v) => setState(() => _searchStore = v),
-              onAdd:      () => _openForm(target: 'store'),
-              onEdit:     (item) => _openForm(target: 'store', existing: item),
-              onDelete:   (item) => _confirmDelete(target: 'store', item: item),
-              onRefresh:  _load,
+              items:           _filteredStore,
+              allItems:        _store,
+              isWindows:       _isWindows,
+              onSearch:        (v) => setState(() => _searchStore = v),
+              onAdd:           () => _openForm(target: 'store'),
+              onEdit:          (item) => _openForm(target: 'store', existing: item),
+              onDelete:        (item) => _confirmDelete(target: 'store', item: item),
+              onRefresh:       _load,
+              selectedStoreId: _selectedStoreId,
+              stores:          _stores,
+              onStoreFilter:   (id) => setState(() => _selectedStoreId = id),
             ),
           ],
         )),
@@ -262,6 +273,74 @@ class _InventoryScreenState extends State<InventoryScreen>
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Filter Chip
+// ─────────────────────────────────────────────────────────────────────────────
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Color color;
+  const _FilterChip({required this.label, required this.selected,
+    required this.onTap, required this.color});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: selected ? color.withOpacity(0.18) : _surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: selected ? color.withOpacity(0.6) : _border,
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      child: Text(label,
+          style: TextStyle(
+            color: selected ? color : _textLo,
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          )),
+    ),
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Location Badge — with overflow protection
+// ─────────────────────────────────────────────────────────────────────────────
+class _LocationBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+  final IconData icon;
+  const _LocationBadge({required this.label,
+    required this.color, required this.icon});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withOpacity(0.08),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: color.withOpacity(0.25)),
+    ),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, color: color, size: 11),
+      const SizedBox(width: 4),
+      Flexible(
+        child: Text(
+          label,
+          style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+        ),
+      ),
+    ]),
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Warehouse Tab
 // ─────────────────────────────────────────────────────────────────────────────
 class _WarehouseTab extends StatelessWidget {
@@ -270,11 +349,22 @@ class _WarehouseTab extends StatelessWidget {
   final ValueChanged<String> onSearch;
   final RefreshCallback onAdd, onRefresh;
   final ValueChanged<Map<String, dynamic>> onEdit, onDelete;
+  final int? selectedWarehouseId;
+  final List<Map<String, dynamic>> warehouses;
+  final ValueChanged<int?> onWarehouseFilter;
 
   const _WarehouseTab({
-    required this.items, required this.allItems, required this.isWindows,
-    required this.onSearch, required this.onAdd, required this.onRefresh,
-    required this.onEdit, required this.onDelete,
+    required this.items,
+    required this.allItems,
+    required this.isWindows,
+    required this.onSearch,
+    required this.onAdd,
+    required this.onRefresh,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onWarehouseFilter,
+    this.selectedWarehouseId,
+    this.warehouses = const [],
   });
 
   double get _totalValue => allItems.fold(0.0, (s, r) => s + ((r['total_cost'] as num?)?.toDouble() ?? 0));
@@ -300,15 +390,45 @@ class _WarehouseTab extends StatelessWidget {
 
   Widget _buildControls() => Padding(
     padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-    child: Row(children: [
-      Expanded(child: _SearchBar(hint: 'Search warehouse stock…', onChanged: onSearch)),
-      const SizedBox(width: 12),
-      FilledButton.icon(
-        style: FilledButton.styleFrom(backgroundColor: _teal,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-        onPressed: onAdd,
-        icon:  const Icon(Icons.add_rounded, size: 18),
-        label: const Text('Add Stock'),
+    child: Column(children: [
+      Row(children: [
+        Expanded(child: _SearchBar(hint: 'Search warehouse stock…', onChanged: onSearch)),
+        const SizedBox(width: 12),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+              backgroundColor: _teal,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+          onPressed: onAdd,
+          icon:  const Icon(Icons.add_rounded, size: 18),
+          label: const Text('Add Stock'),
+        ),
+      ]),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<int?>(
+        value: selectedWarehouseId,
+        dropdownColor: _surface,
+        style: const TextStyle(color: _textHi, fontSize: 14),
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.warehouse_rounded, color: _textLo, size: 18),
+          hintText: 'All Warehouses',
+          hintStyle: const TextStyle(color: _textLo, fontSize: 13),
+          filled: true, fillColor: _surface,
+          border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _border)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _border)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _teal, width: 1.5)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        ),
+        items: [
+          const DropdownMenuItem(value: null, child: Text('All Warehouses')),
+          ...warehouses.map((w) => DropdownMenuItem(
+            value: w['warehouse_id'] as int,
+            child: Text(w['warehouse_address'] as String? ?? ''),  // address only
+          )),
+        ],
+        onChanged: (id) => onWarehouseFilter(id),
       ),
     ]),
   );
@@ -316,8 +436,8 @@ class _WarehouseTab extends StatelessWidget {
   Widget _buildStats() => Padding(
     padding: const EdgeInsets.fromLTRB(24, 14, 24, 4),
     child: Wrap(spacing: 8, runSpacing: 8, children: [
-      _MiniStat(label: 'SKUs',       value: '${allItems.length}', color: _teal),
-      _MiniStat(label: 'Total Units', value: '$_totalUnits',      color: _blue),
+      _MiniStat(label: 'SKUs',        value: '${allItems.length}', color: _teal),
+      _MiniStat(label: 'Total Units', value: '$_totalUnits',       color: _blue),
       _MiniStat(label: 'Total Value', value: '₱${_totalValue.toStringAsFixed(2)}', color: _green),
       if (_lowStock > 0)
         _MiniStat(label: 'Low Stock', value: '$_lowStock', color: _red),
@@ -336,7 +456,7 @@ class _WarehouseTab extends StatelessWidget {
             child: Row(children: const [
               Expanded(flex: 2, child: _TH('CODE')),
               Expanded(flex: 5, child: _TH('DESCRIPTION')),
-              Expanded(flex: 2, child: _TH('CATEGORY')),
+              Expanded(flex: 3, child: _TH('LOCATION')),
               Expanded(flex: 2, child: _TH('QTY')),
               Expanded(flex: 2, child: _TH('UNIT PRICE')),
               Expanded(flex: 2, child: _TH('TOTAL COST')),
@@ -377,11 +497,22 @@ class _StoreTab extends StatelessWidget {
   final ValueChanged<String> onSearch;
   final RefreshCallback onAdd, onRefresh;
   final ValueChanged<Map<String, dynamic>> onEdit, onDelete;
+  final int? selectedStoreId;
+  final List<Map<String, dynamic>> stores;
+  final ValueChanged<int?> onStoreFilter;
 
   const _StoreTab({
-    required this.items, required this.allItems, required this.isWindows,
-    required this.onSearch, required this.onAdd, required this.onRefresh,
-    required this.onEdit, required this.onDelete,
+    required this.items,
+    required this.allItems,
+    required this.isWindows,
+    required this.onSearch,
+    required this.onAdd,
+    required this.onRefresh,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onStoreFilter,
+    this.selectedStoreId,
+    this.stores = const [],
   });
 
   double get _totalValue => allItems.fold(0.0, (s, r) => s + ((r['total_cost'] as num?)?.toDouble() ?? 0));
@@ -407,15 +538,45 @@ class _StoreTab extends StatelessWidget {
 
   Widget _buildControls() => Padding(
     padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-    child: Row(children: [
-      Expanded(child: _SearchBar(hint: 'Search store stock…', onChanged: onSearch)),
-      const SizedBox(width: 12),
-      FilledButton.icon(
-        style: FilledButton.styleFrom(backgroundColor: _green,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-        onPressed: onAdd,
-        icon:  const Icon(Icons.add_rounded, size: 18),
-        label: const Text('Add Stock'),
+    child: Column(children: [
+      Row(children: [
+        Expanded(child: _SearchBar(hint: 'Search store stock…', onChanged: onSearch)),
+        const SizedBox(width: 12),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+              backgroundColor: _green,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+          onPressed: onAdd,
+          icon:  const Icon(Icons.add_rounded, size: 18),
+          label: const Text('Add Stock'),
+        ),
+      ]),
+      const SizedBox(height: 8),
+      DropdownButtonFormField<int?>(
+        value: selectedStoreId,
+        dropdownColor: _surface,
+        style: const TextStyle(color: _textHi, fontSize: 14),
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.storefront_rounded, color: _textLo, size: 18),
+          hintText: 'All Stores',
+          hintStyle: const TextStyle(color: _textLo, fontSize: 13),
+          filled: true, fillColor: _surface,
+          border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _border)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _border)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: _green, width: 1.5)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        ),
+        items: [
+          const DropdownMenuItem(value: null, child: Text('All Stores')),
+          ...stores.map((s) => DropdownMenuItem(
+            value: s['store_id'] as int,
+            child: Text(s['store_address'] as String? ?? ''),  // address only
+          )),
+        ],
+        onChanged: (id) => onStoreFilter(id),
       ),
     ]),
   );
@@ -443,7 +604,7 @@ class _StoreTab extends StatelessWidget {
             child: Row(children: const [
               Expanded(flex: 2, child: _TH('CODE')),
               Expanded(flex: 5, child: _TH('DESCRIPTION')),
-              Expanded(flex: 2, child: _TH('CATEGORY')),
+              Expanded(flex: 3, child: _TH('LOCATION')),
               Expanded(flex: 2, child: _TH('IN STOCK')),
               Expanded(flex: 2, child: _TH('UNIT PRICE')),
               Expanded(flex: 2, child: _TH('TOTAL COST')),
@@ -499,7 +660,11 @@ class _WhTableRow extends StatelessWidget {
                 fontFamily: 'monospace'))),
         Expanded(flex: 5, child: Text((item['item_description'] as String? ?? '').trim(),
             style: const TextStyle(color: _textHi, fontSize: 13), overflow: TextOverflow.ellipsis)),
-        Expanded(flex: 2, child: _CatBadge(item['category'] as String? ?? '')),
+        Expanded(flex: 3, child: _LocationBadge(
+          label:    item['warehouse_address']    as String? ?? '',
+          color: _teal,
+          icon:  Icons.warehouse_rounded,
+        )),
         Expanded(flex: 2, child: Row(children: [
           if (isLow) const Icon(Icons.warning_amber_rounded, color: _amber, size: 14),
           if (isLow) const SizedBox(width: 4),
@@ -534,7 +699,6 @@ class _WhCard extends StatelessWidget {
     final isLow = qty <= 10;
     final code  = item['product_code'] as String? ?? '';
     final desc  = (item['item_description'] as String? ?? '').trim();
-    final cat   = item['category'] as String? ?? '';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 0),
@@ -564,7 +728,12 @@ class _WhCard extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Text(desc, style: const TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
-        if (cat.isNotEmpty) ...[const SizedBox(height: 6), _CatBadge(cat)],
+        const SizedBox(height: 6),
+        _LocationBadge(
+          label:    item['warehouse_address'] as String? ?? '',
+          color: _teal,
+          icon:  Icons.warehouse_rounded,
+        ),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: _InfoTile(label: 'Qty in WH', value: '$qty units',
@@ -604,7 +773,11 @@ class _StTableRow extends StatelessWidget {
                 fontFamily: 'monospace'))),
         Expanded(flex: 5, child: Text((item['item_description'] as String? ?? '').trim(),
             style: const TextStyle(color: _textHi, fontSize: 13), overflow: TextOverflow.ellipsis)),
-        Expanded(flex: 2, child: _CatBadge(item['category'] as String? ?? '')),
+        Expanded(flex: 3, child: _LocationBadge(
+          label:    item['store_address'] as String? ?? '',
+          color: _green,
+          icon:  Icons.storefront_rounded,
+        )),
         Expanded(flex: 2, child: Row(children: [
           if (isLow) const Icon(Icons.warning_amber_rounded, color: _amber, size: 14),
           if (isLow) const SizedBox(width: 4),
@@ -640,9 +813,8 @@ class _StCard extends StatelessWidget {
     final cost  = (item['total_cost']          as num?)?.toDouble() ?? 0;
     final asOf  = (item['as_of_date'] as String? ?? '').substring(0, 10);
     final isLow = qty <= 10;
-    final code  = item['product_code']     as String? ?? '';
+    final code  = item['product_code']      as String? ?? '';
     final desc  = (item['item_description'] as String? ?? '').trim();
-    final cat   = item['category']         as String? ?? '';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -671,7 +843,12 @@ class _StCard extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Text(desc, style: const TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
-        if (cat.isNotEmpty) ...[const SizedBox(height: 6), _CatBadge(cat)],
+        const SizedBox(height: 6),
+        _LocationBadge(
+          label:    item['store_address']    as String? ?? '',
+          color: _green,
+          icon:  Icons.storefront_rounded,
+        ),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: _InfoTile(label: 'In Stock', value: '$qty units',
@@ -692,10 +869,10 @@ class _StCard extends StatelessWidget {
 // Stock Add / Edit Dialog
 // ─────────────────────────────────────────────────────────────────────────────
 class _StockFormDialog extends StatefulWidget {
-  final String                 target;     // 'warehouse' | 'store'
-  final Map<String, dynamic>?  existing;
+  final String                     target;
+  final Map<String, dynamic>?      existing;
   final List<Map<String, dynamic>> warehouses, stores;
-  final int                    currentUserId;
+  final int                        currentUserId;
 
   const _StockFormDialog({
     required this.target,
@@ -710,7 +887,7 @@ class _StockFormDialog extends StatefulWidget {
 }
 
 class _StockFormDialogState extends State<_StockFormDialog> {
-  final _formKey   = GlobalKey<FormState>();
+  final _formKey  = GlobalKey<FormState>();
   late final _codeCtrl  = TextEditingController(
       text: widget.existing?['product_code'] as String? ?? '');
   late final _qtyCtrl   = TextEditingController(
@@ -722,9 +899,9 @@ class _StockFormDialogState extends State<_StockFormDialog> {
           ? (widget.existing!['unit_price'] as num?)?.toStringAsFixed(2) ?? ''
           : '');
 
-  int _warehouseId = 1;
-  int _storeId     = 1;
-  bool    _saving  = false;
+  int     _warehouseId = 1;
+  int     _storeId     = 1;
+  bool    _saving      = false;
   String? _error;
 
   bool get _isEdit => widget.existing != null;
@@ -752,29 +929,29 @@ class _StockFormDialogState extends State<_StockFormDialog> {
     setState(() { _saving = true; _error = null; });
 
     final code  = _codeCtrl.text.trim().toUpperCase();
-    final qty   = int.tryParse(_qtyCtrl.text.trim())    ?? 0;
+    final qty   = int.tryParse(_qtyCtrl.text.trim())     ?? 0;
     final price = double.tryParse(_priceCtrl.text.trim()) ?? 0;
 
     DBResult result;
     if (_isEdit) {
       result = await DBService.instance.updateInventoryEntry(
-        target:       widget.target,
-        productCode:  code,
-        quantity:     qty,
-        unitPrice:    price,
-        warehouseId:  _isWH ? _warehouseId : null,
-        storeId:      _isWH ? null : _storeId,
-        performedBy:  widget.currentUserId,
+        target:      widget.target,
+        productCode: code,
+        quantity:    qty,
+        unitPrice:   price,
+        warehouseId: _isWH ? _warehouseId : null,
+        storeId:     _isWH ? null : _storeId,
+        performedBy: widget.currentUserId,
       );
     } else {
       result = await DBService.instance.addInventoryEntry(
-        target:       widget.target,
-        productCode:  code,
-        quantity:     qty,
-        unitPrice:    price,
-        warehouseId:  _isWH ? _warehouseId : null,
-        storeId:      _isWH ? null : _storeId,
-        performedBy:  widget.currentUserId,
+        target:      widget.target,
+        productCode: code,
+        quantity:    qty,
+        unitPrice:   price,
+        warehouseId: _isWH ? _warehouseId : null,
+        storeId:     _isWH ? null : _storeId,
+        performedBy: widget.currentUserId,
       );
     }
 
@@ -788,7 +965,7 @@ class _StockFormDialogState extends State<_StockFormDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final accentColor = _isWH ? _teal : _green;
+    final accentColor   = _isWH ? _teal : _green;
     final locationLabel = _isWH ? 'Warehouse' : 'Store';
 
     return Dialog(
@@ -803,7 +980,6 @@ class _StockFormDialogState extends State<_StockFormDialog> {
               key: _formKey,
               child: Column(mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    // Title
                     Row(children: [
                       Container(width: 36, height: 36,
                         decoration: BoxDecoration(
@@ -824,7 +1000,6 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                       ),
                     ]),
 
-                    // Catalog rule notice
                     if (!_isEdit) ...[
                       const SizedBox(height: 16),
                       Container(
@@ -847,7 +1022,6 @@ class _StockFormDialogState extends State<_StockFormDialog> {
 
                     const SizedBox(height: 20),
 
-                    // Location picker
                     _Label('$locationLabel'),
                     const SizedBox(height: 6),
                     _isWH
@@ -870,7 +1044,6 @@ class _StockFormDialogState extends State<_StockFormDialog> {
 
                     const SizedBox(height: 16),
 
-                    // Product Code
                     const _Label('Product Code *'),
                     const SizedBox(height: 6),
                     _Field(
@@ -885,33 +1058,31 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                     const SizedBox(height: 16),
 
                     Row(children: [
-                      // Quantity
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         const _Label('Quantity *'),
                         const SizedBox(height: 6),
                         _Field(
                           controller: _qtyCtrl,
-                          hint:      '0',
-                          icon:      Icons.numbers_rounded,
-                          keyType:   TextInputType.number,
+                          hint:    '0',
+                          icon:    Icons.numbers_rounded,
+                          keyType: TextInputType.number,
                           validator: (v) {
                             if (v == null || v.trim().isEmpty) return 'Required';
                             if (int.tryParse(v.trim()) == null) return 'Must be a whole number';
-                            if (int.parse(v.trim()) < 0) return 'Cannot be negative';
+                            if (int.parse(v.trim()) < 0)        return 'Cannot be negative';
                             return null;
                           },
                         ),
                       ])),
                       const SizedBox(width: 12),
-                      // Unit Price
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         const _Label('Unit Price (₱) *'),
                         const SizedBox(height: 6),
                         _Field(
                           controller: _priceCtrl,
-                          hint:      '0.00',
-                          icon:      Icons.attach_money_rounded,
-                          keyType:   const TextInputType.numberWithOptions(decimal: true),
+                          hint:    '0.00',
+                          icon:    Icons.attach_money_rounded,
+                          keyType: const TextInputType.numberWithOptions(decimal: true),
                           validator: (v) {
                             if (v == null || v.trim().isEmpty) return 'Required';
                             if (double.tryParse(v.trim()) == null) return 'Invalid price';
@@ -922,7 +1093,6 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                       ])),
                     ]),
 
-                    // Error
                     if (_error != null) ...[
                       const SizedBox(height: 14),
                       Container(
@@ -942,7 +1112,8 @@ class _StockFormDialogState extends State<_StockFormDialog> {
 
                     Row(children: [
                       Expanded(child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(side: const BorderSide(color: _border),
+                        style: OutlinedButton.styleFrom(
+                            side: const BorderSide(color: _border),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             padding: const EdgeInsets.symmetric(vertical: 14)),
                         onPressed: _saving ? null : () => Navigator.of(context).pop(false),
@@ -950,7 +1121,8 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                       )),
                       const SizedBox(width: 12),
                       Expanded(child: FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: accentColor,
+                        style: FilledButton.styleFrom(
+                            backgroundColor: accentColor,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             padding: const EdgeInsets.symmetric(vertical: 14)),
                         onPressed: _saving ? null : _submit,
@@ -1124,7 +1296,7 @@ class _Field extends StatelessWidget {
           borderSide: const BorderSide(color: _blue, width: 1.5)),
       errorBorder:   OutlineInputBorder(borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: _red)),
-      errorStyle:     const TextStyle(color: _red, fontSize: 11),
+      errorStyle:    const TextStyle(color: _red, fontSize: 11),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
     ),
   );

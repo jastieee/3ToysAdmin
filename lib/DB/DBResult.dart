@@ -193,11 +193,10 @@ class DBService {
   Future<DBResult> deleteUser({required int userId, int performedBy = 0}) =>
       _request('DELETE', ENV.USERS_URL, {'user_id': userId, 'performed_by': performedBy});
 
-  Future<DBResult> fetchProducts({String search = '', String category = ''}) async {
+  Future<DBResult> fetchProducts({String search = ''}) async {
     try {
       final params = <String, String>{};
-      if (search.isNotEmpty)   params['search']   = search;
-      if (category.isNotEmpty) params['category']  = category;
+      if (search.isNotEmpty) params['search'] = search;
 
       final uri = Uri.parse(ENV.PRODUCTS_URL).replace(queryParameters: params.isEmpty ? null : params);
       final response = await http.get(uri).timeout(const Duration(seconds: 30));
@@ -227,32 +226,28 @@ class DBService {
   Future<DBResult> createProduct({
     required String productCode,
     required String description,
-    String uom         = '',
-    String category    = '',
+    required double unitPrice,
     int    performedBy = 0,
   }) =>
       _post(ENV.PRODUCTS_URL, {
-        'product_code':        productCode,
-        'item_description':    description,
-        'unit_of_measurement': uom,
-        'category':            category,
-        'performed_by':        performedBy,
+        'product_code':     productCode,
+        'item_description': description,
+        'unit_price':       unitPrice,
+        'performed_by':     performedBy,
       });
 
   /// Update an existing product
   Future<DBResult> updateProduct({
     required String productCode,
     String? description,
-    String? uom,
-    String? category,
+    double? unitPrice,
     int     performedBy = 0,
   }) =>
       _request('PUT', ENV.PRODUCTS_URL, {
-        'product_code':                           productCode,
-        if (description != null) 'item_description':    description,
-        if (uom         != null) 'unit_of_measurement': uom,
-        if (category    != null) 'category':             category,
-        'performed_by':                           performedBy,
+        'product_code':                            productCode,
+        if (description != null) 'item_description': description,
+        if (unitPrice   != null) 'unit_price':       unitPrice,
+        'performed_by':                            performedBy,
       });
 
   /// Delete a product (server will reject if stock records exist)
