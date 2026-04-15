@@ -2,20 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:io';
 import '../db/DBResult.dart';
+import '../Utils/app_theme.dart';
 
 // ── Palette ───────────────────────────────────────────────────────────────
-const _bg      = Color(0xFF0F1117);
-const _surface = Color(0xFF1A1D27);
-const _border  = Color(0x12FFFFFF);
-const _blue    = Color(0xFF1A73E8);
-const _green   = Color(0xFF34A853);
-const _amber   = Color(0xFFFBBC05);
-const _red     = Color(0xFFEA4335);
-const _teal    = Color(0xFF00ACC1);
-const _purple  = Color(0xFF9C27B0);
-const _textHi  = Colors.white;
-const _textLo  = Color(0x99FFFFFF);
-
+// ── Palette ───────────────────────────────────────────────────────────────
+AppTheme get _t     => themeNotifier.theme;
+Color get _bg       => _t.bg;
+Color get _surface  => _t.surface;
+Color get _border   => _t.border;
+Color get _blue     => _t.blue;
+Color get _green    => _t.green;
+Color get _amber    => _t.amber;
+Color get _red      => _t.red;
+Color get _teal     => _t.teal;
+Color get _textHi   => _t.textHi;
+Color get _textLo   => _t.textLo;
 // ─────────────────────────────────────────────────────────────────────────────
 class InventoryScreen extends StatefulWidget {
   final Map<String, dynamic>? currentUser;
@@ -169,7 +170,7 @@ class _InventoryScreenState extends State<InventoryScreen>
   // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator(color: _blue));
+    if (_loading) return  Center(child: CircularProgressIndicator(color: _blue));
     if (_error != null) return _ErrorView(message: _error!, onRetry: _load);
 
     return Scaffold(
@@ -215,7 +216,7 @@ class _InventoryScreenState extends State<InventoryScreen>
   Widget _buildHeader() => Padding(
     padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
     child: Row(children: [
-      const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Inventory',
             style: TextStyle(color: _textHi, fontSize: 24, fontWeight: FontWeight.w700)),
         SizedBox(height: 2),
@@ -225,7 +226,7 @@ class _InventoryScreenState extends State<InventoryScreen>
       const Spacer(),
       IconButton(
         tooltip: 'Refresh',
-        icon: const Icon(Icons.refresh_rounded, color: _textLo),
+        icon:  Icon(Icons.refresh_rounded, color: _textLo),
         onPressed: _load,
       ),
     ]),
@@ -407,18 +408,18 @@ class _WarehouseTab extends StatelessWidget {
       DropdownButtonFormField<int?>(
         value: selectedWarehouseId,
         dropdownColor: _surface,
-        style: const TextStyle(color: _textHi, fontSize: 14),
+        style:  TextStyle(color: _textHi, fontSize: 14),
         decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.warehouse_rounded, color: _textLo, size: 18),
+          prefixIcon:  Icon(Icons.warehouse_rounded, color: _textLo, size: 18),
           hintText: 'All Warehouses',
-          hintStyle: const TextStyle(color: _textLo, fontSize: 13),
+          hintStyle:  TextStyle(color: _textLo, fontSize: 13),
           filled: true, fillColor: _surface,
           border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _border)),
+              borderSide:  BorderSide(color: _border)),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _border)),
+              borderSide:  BorderSide(color: _border)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _teal, width: 1.5)),
+              borderSide:  BorderSide(color: _teal, width: 1.5)),
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
         ),
         items: [
@@ -463,13 +464,13 @@ class _WarehouseTab extends StatelessWidget {
               SizedBox(width: 80, child: _TH('ACTIONS')),
             ]),
           ),
-          const Divider(height: 1, color: _border),
+           Divider(height: 1, color: _border),
           if (items.isEmpty)
-            const Padding(padding: EdgeInsets.all(32),
+             Padding(padding: EdgeInsets.all(32),
                 child: Text('No warehouse stock found', style: TextStyle(color: _textLo)))
           else
             ...items.asMap().entries.map((e) => Column(children: [
-              if (e.key > 0) const Divider(height: 1, color: _border),
+              if (e.key > 0)  Divider(height: 1, color: _border),
               _WhTableRow(item: e.value, onEdit: () => onEdit(e.value), onDelete: () => onDelete(e.value)),
             ])),
         ]),
@@ -555,18 +556,18 @@ class _StoreTab extends StatelessWidget {
       DropdownButtonFormField<int?>(
         value: selectedStoreId,
         dropdownColor: _surface,
-        style: const TextStyle(color: _textHi, fontSize: 14),
+        style:  TextStyle(color: _textHi, fontSize: 14),
         decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.storefront_rounded, color: _textLo, size: 18),
+          prefixIcon:  Icon(Icons.storefront_rounded, color: _textLo, size: 18),
           hintText: 'All Stores',
-          hintStyle: const TextStyle(color: _textLo, fontSize: 13),
+          hintStyle:  TextStyle(color: _textLo, fontSize: 13),
           filled: true, fillColor: _surface,
           border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _border)),
+              borderSide:  BorderSide(color: _border)),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _border)),
+              borderSide:  BorderSide(color: _border)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _green, width: 1.5)),
+              borderSide:  BorderSide(color: _green, width: 1.5)),
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
         ),
         items: [
@@ -612,13 +613,13 @@ class _StoreTab extends StatelessWidget {
               SizedBox(width: 80, child: _TH('ACTIONS')),
             ]),
           ),
-          const Divider(height: 1, color: _border),
+           Divider(height: 1, color: _border),
           if (items.isEmpty)
-            const Padding(padding: EdgeInsets.all(32),
+             Padding(padding: EdgeInsets.all(32),
                 child: Text('No store stock found', style: TextStyle(color: _textLo)))
           else
             ...items.asMap().entries.map((e) => Column(children: [
-              if (e.key > 0) const Divider(height: 1, color: _border),
+              if (e.key > 0)  Divider(height: 1, color: _border),
               _StTableRow(item: e.value, onEdit: () => onEdit(e.value), onDelete: () => onDelete(e.value)),
             ])),
         ]),
@@ -656,26 +657,26 @@ class _WhTableRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
       child: Row(children: [
         Expanded(flex: 2, child: Text(item['product_code'] as String? ?? '',
-            style: const TextStyle(color: _teal, fontSize: 13, fontWeight: FontWeight.w600,
+            style:  TextStyle(color: _teal, fontSize: 13, fontWeight: FontWeight.w600,
                 fontFamily: 'monospace'))),
         Expanded(flex: 5, child: Text((item['item_description'] as String? ?? '').trim(),
-            style: const TextStyle(color: _textHi, fontSize: 13), overflow: TextOverflow.ellipsis)),
+            style:  TextStyle(color: _textHi, fontSize: 13), overflow: TextOverflow.ellipsis)),
         Expanded(flex: 3, child: _LocationBadge(
           label:    item['warehouse_address']    as String? ?? '',
           color: _teal,
           icon:  Icons.warehouse_rounded,
         )),
         Expanded(flex: 2, child: Row(children: [
-          if (isLow) const Icon(Icons.warning_amber_rounded, color: _amber, size: 14),
+          if (isLow)  Icon(Icons.warning_amber_rounded, color: _amber, size: 14),
           if (isLow) const SizedBox(width: 4),
           Text('$qty', style: TextStyle(
               color: qty == 0 ? _red : isLow ? _amber : _textHi,
               fontSize: 13, fontWeight: FontWeight.w700)),
         ])),
         Expanded(flex: 2, child: Text('₱${price.toStringAsFixed(2)}',
-            style: const TextStyle(color: _textLo, fontSize: 13))),
+            style:  TextStyle(color: _textLo, fontSize: 13))),
         Expanded(flex: 2, child: Text('₱${cost.toStringAsFixed(2)}',
-            style: const TextStyle(color: _green, fontSize: 13, fontWeight: FontWeight.w600))),
+            style:  TextStyle(color: _green, fontSize: 13, fontWeight: FontWeight.w600))),
         SizedBox(width: 80, child: Row(children: [
           _IconBtn(icon: Icons.edit_rounded,   color: _blue, tooltip: 'Edit',   onTap: onEdit),
           const SizedBox(width: 4),
@@ -716,7 +717,7 @@ class _WhCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(color: _amber.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(6), border: Border.all(color: _amber.withOpacity(0.4))),
-            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            child:  Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.warning_amber_rounded, color: _amber, size: 12),
               SizedBox(width: 4),
               Text('Low', style: TextStyle(color: _amber, fontSize: 11, fontWeight: FontWeight.w600)),
@@ -727,7 +728,7 @@ class _WhCard extends StatelessWidget {
           _IconBtn(icon: Icons.delete_rounded, color: _red,  tooltip: 'Remove', onTap: onDelete),
         ]),
         const SizedBox(height: 8),
-        Text(desc, style: const TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
+        Text(desc, style:  TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         _LocationBadge(
           label:    item['warehouse_address'] as String? ?? '',
@@ -769,28 +770,28 @@ class _StTableRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
       child: Row(children: [
         Expanded(flex: 2, child: Text(item['product_code'] as String? ?? '',
-            style: const TextStyle(color: _green, fontSize: 13, fontWeight: FontWeight.w600,
+            style:  TextStyle(color: _green, fontSize: 13, fontWeight: FontWeight.w600,
                 fontFamily: 'monospace'))),
         Expanded(flex: 5, child: Text((item['item_description'] as String? ?? '').trim(),
-            style: const TextStyle(color: _textHi, fontSize: 13), overflow: TextOverflow.ellipsis)),
+            style:  TextStyle(color: _textHi, fontSize: 13), overflow: TextOverflow.ellipsis)),
         Expanded(flex: 3, child: _LocationBadge(
           label:    item['store_address'] as String? ?? '',
           color: _green,
           icon:  Icons.storefront_rounded,
         )),
         Expanded(flex: 2, child: Row(children: [
-          if (isLow) const Icon(Icons.warning_amber_rounded, color: _amber, size: 14),
+          if (isLow)  Icon(Icons.warning_amber_rounded, color: _amber, size: 14),
           if (isLow) const SizedBox(width: 4),
           Text('$qty', style: TextStyle(
               color: qty == 0 ? _red : isLow ? _amber : _textHi,
               fontSize: 13, fontWeight: FontWeight.w700)),
         ])),
         Expanded(flex: 2, child: Text('₱${price.toStringAsFixed(2)}',
-            style: const TextStyle(color: _textLo, fontSize: 13))),
+            style:  TextStyle(color: _textLo, fontSize: 13))),
         Expanded(flex: 2, child: Text('₱${cost.toStringAsFixed(2)}',
-            style: const TextStyle(color: _teal, fontSize: 13, fontWeight: FontWeight.w600))),
+            style:  TextStyle(color: _teal, fontSize: 13, fontWeight: FontWeight.w600))),
         Expanded(flex: 2, child: Text(asOf,
-            style: const TextStyle(color: _textLo, fontSize: 12))),
+            style:  TextStyle(color: _textLo, fontSize: 12))),
         SizedBox(width: 80, child: Row(children: [
           _IconBtn(icon: Icons.edit_rounded,   color: _blue, tooltip: 'Edit',   onTap: onEdit),
           const SizedBox(width: 4),
@@ -831,7 +832,7 @@ class _StCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(color: _amber.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(6), border: Border.all(color: _amber.withOpacity(0.4))),
-            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+            child:  Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.warning_amber_rounded, color: _amber, size: 12),
               SizedBox(width: 4),
               Text('Low', style: TextStyle(color: _amber, fontSize: 11, fontWeight: FontWeight.w600)),
@@ -842,7 +843,7 @@ class _StCard extends StatelessWidget {
           _IconBtn(icon: Icons.delete_rounded, color: _red,  tooltip: 'Remove', onTap: onDelete),
         ]),
         const SizedBox(height: 8),
-        Text(desc, style: const TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
+        Text(desc, style:  TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         _LocationBadge(
           label:    item['store_address']    as String? ?? '',
@@ -992,10 +993,10 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                       ),
                       const SizedBox(width: 12),
                       Text('${_isEdit ? 'Edit' : 'Add'} $locationLabel Stock',
-                          style: const TextStyle(color: _textHi, fontSize: 17, fontWeight: FontWeight.w700)),
+                          style:  TextStyle(color: _textHi, fontSize: 17, fontWeight: FontWeight.w700)),
                       const Spacer(),
                       IconButton(
-                        icon: const Icon(Icons.close_rounded, color: _textLo),
+                        icon:  Icon(Icons.close_rounded, color: _textLo),
                         onPressed: () => Navigator.of(context).pop(false),
                       ),
                     ]),
@@ -1009,7 +1010,7 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: _blue.withOpacity(0.25)),
                         ),
-                        child: const Row(children: [
+                        child:  Row(children: [
                           Icon(Icons.info_outline_rounded, color: _blue, size: 16),
                           SizedBox(width: 8),
                           Expanded(child: Text(
@@ -1101,9 +1102,9 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: _red.withOpacity(0.3))),
                         child: Row(children: [
-                          const Icon(Icons.error_outline, color: _red, size: 16),
+                           Icon(Icons.error_outline, color: _red, size: 16),
                           const SizedBox(width: 8),
-                          Expanded(child: Text(_error!, style: const TextStyle(color: _red, fontSize: 13))),
+                          Expanded(child: Text(_error!, style:  TextStyle(color: _red, fontSize: 13))),
                         ]),
                       ),
                     ],
@@ -1113,11 +1114,11 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                     Row(children: [
                       Expanded(child: OutlinedButton(
                         style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: _border),
+                            side:  BorderSide(color: _border),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                             padding: const EdgeInsets.symmetric(vertical: 14)),
                         onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-                        child: const Text('Cancel', style: TextStyle(color: _textLo)),
+                        child:  Text('Cancel', style: TextStyle(color: _textLo)),
                       )),
                       const SizedBox(width: 12),
                       Expanded(child: FilledButton(
@@ -1151,15 +1152,15 @@ class _StockFormDialogState extends State<_StockFormDialog> {
         items: items,
         onChanged: onChanged,
         dropdownColor: _surface,
-        style: const TextStyle(color: _textHi, fontSize: 14),
+        style:  TextStyle(color: _textHi, fontSize: 14),
         decoration: InputDecoration(
           filled: true, fillColor: Colors.white.withOpacity(0.04),
           border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _border)),
+              borderSide:  BorderSide(color: _border)),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _border)),
+              borderSide:  BorderSide(color: _border)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _blue, width: 1.5)),
+              borderSide:  BorderSide(color: _blue, width: 1.5)),
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
         ),
       );
@@ -1198,12 +1199,12 @@ class _CatBadge extends StatelessWidget {
   const _CatBadge(this.label);
   @override
   Widget build(BuildContext context) {
-    if (label.isEmpty) return const Text('—', style: TextStyle(color: _textLo, fontSize: 12));
+    if (label.isEmpty) return  Text('—', style: TextStyle(color: _textLo, fontSize: 12));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(color: _amber.withOpacity(0.10),
           borderRadius: BorderRadius.circular(5), border: Border.all(color: _amber.withOpacity(0.3))),
-      child: Text(label, style: const TextStyle(color: _amber, fontSize: 11, fontWeight: FontWeight.w500),
+      child: Text(label, style:  TextStyle(color: _amber, fontSize: 11, fontWeight: FontWeight.w500),
           overflow: TextOverflow.ellipsis),
     );
   }
@@ -1218,7 +1219,7 @@ class _InfoTile extends StatelessWidget {
     decoration: BoxDecoration(color: _bg, borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _border)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(color: _textLo, fontSize: 10)),
+      Text(label, style:  TextStyle(color: _textLo, fontSize: 10)),
       const SizedBox(height: 2),
       Text(value, style: TextStyle(
           color: valueColor ?? _textHi, fontSize: 13, fontWeight: FontWeight.w700),
@@ -1238,7 +1239,7 @@ class _MiniStat extends StatelessWidget {
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       Text(value, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w700)),
       const SizedBox(width: 6),
-      Text(label, style: const TextStyle(color: _textLo, fontSize: 12)),
+      Text(label, style:  TextStyle(color: _textLo, fontSize: 12)),
     ]),
   );
 }
@@ -1248,17 +1249,17 @@ class _SearchBar extends StatelessWidget {
   const _SearchBar({required this.hint, required this.onChanged});
   @override
   Widget build(BuildContext context) => TextField(
-    style: const TextStyle(color: _textHi, fontSize: 14),
+    style:  TextStyle(color: _textHi, fontSize: 14),
     decoration: InputDecoration(
-      hintText: hint, hintStyle: const TextStyle(color: _textLo, fontSize: 13),
-      prefixIcon: const Icon(Icons.search_rounded, color: _textLo, size: 20),
+      hintText: hint, hintStyle:  TextStyle(color: _textLo, fontSize: 13),
+      prefixIcon:  Icon(Icons.search_rounded, color: _textLo, size: 20),
       filled: true, fillColor: _surface,
       border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _border)),
+          borderSide:  BorderSide(color: _border)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _border)),
+          borderSide:  BorderSide(color: _border)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _blue, width: 1.5)),
+          borderSide:  BorderSide(color: _blue, width: 1.5)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     ),
     onChanged: onChanged,
@@ -1285,18 +1286,18 @@ class _Field extends StatelessWidget {
     keyboardType: keyType,
     style: TextStyle(color: readOnly ? _textLo : _textHi, fontSize: 14),
     decoration: InputDecoration(
-      hintText: hint, hintStyle: const TextStyle(color: _textLo, fontSize: 13),
+      hintText: hint, hintStyle:  TextStyle(color: _textLo, fontSize: 13),
       prefixIcon: Icon(icon, color: _textLo, size: 18),
       filled: true, fillColor: readOnly ? Colors.white.withOpacity(0.02) : Colors.white.withOpacity(0.04),
       border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _border)),
+          borderSide:  BorderSide(color: _border)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _border)),
+          borderSide:  BorderSide(color: _border)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _blue, width: 1.5)),
+          borderSide:  BorderSide(color: _blue, width: 1.5)),
       errorBorder:   OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _red)),
-      errorStyle:    const TextStyle(color: _red, fontSize: 11),
+          borderSide:  BorderSide(color: _red)),
+      errorStyle:     TextStyle(color: _red, fontSize: 11),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
     ),
   );
@@ -1307,7 +1308,7 @@ class _TH extends StatelessWidget {
   const _TH(this.text);
   @override
   Widget build(BuildContext context) => Text(text,
-      style: const TextStyle(color: _textLo, fontSize: 11,
+      style:  TextStyle(color: _textLo, fontSize: 11,
           fontWeight: FontWeight.w600, letterSpacing: 0.5));
 }
 
@@ -1316,7 +1317,7 @@ class _Label extends StatelessWidget {
   const _Label(this.text);
   @override
   Widget build(BuildContext context) => Text(text,
-      style: const TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500));
+      style:  TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500));
 }
 
 class _IconBtn extends StatelessWidget {
@@ -1339,11 +1340,11 @@ class _ConfirmDialog extends StatelessWidget {
   Widget build(BuildContext context) => AlertDialog(
     backgroundColor: _surface,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    title: Text(title, style: const TextStyle(color: _textHi, fontWeight: FontWeight.w700)),
-    content: Text(message, style: const TextStyle(color: _textLo, fontSize: 13)),
+    title: Text(title, style:  TextStyle(color: _textHi, fontWeight: FontWeight.w700)),
+    content: Text(message, style:  TextStyle(color: _textLo, fontSize: 13)),
     actions: [
       TextButton(onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel', style: TextStyle(color: _textLo))),
+          child:  Text('Cancel', style: TextStyle(color: _textLo))),
       FilledButton(
         style: FilledButton.styleFrom(backgroundColor: confirmColor,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
@@ -1361,9 +1362,9 @@ class _ErrorView extends StatelessWidget {
   Widget build(BuildContext context) => Center(child: Padding(
     padding: const EdgeInsets.all(32),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
+       Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
       const SizedBox(height: 16),
-      Text(message, style: const TextStyle(color: _textLo, fontSize: 13), textAlign: TextAlign.center),
+      Text(message, style:  TextStyle(color: _textLo, fontSize: 13), textAlign: TextAlign.center),
       const SizedBox(height: 20),
       ElevatedButton.icon(
         style: ElevatedButton.styleFrom(backgroundColor: _blue),

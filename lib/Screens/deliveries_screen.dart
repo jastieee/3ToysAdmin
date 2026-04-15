@@ -12,17 +12,19 @@ import 'package:path_provider_windows/path_provider_windows.dart';
 import '../db/DBResult.dart';
 import '../db/env.dart';
 import 'dart:math';
-
-// ── Palette (matches app-wide theme) ─────────────────────────────────────────
-const _bg      = Color(0xFF0F1117);
-const _surface = Color(0xFF1A1D27);
-const _border  = Color(0x12FFFFFF);
-const _blue    = Color(0xFF1A73E8);
-const _green   = Color(0xFF34A853);
-const _amber   = Color(0xFFFBBC05);
-const _red     = Color(0xFFEA4335);
-const _textHi  = Colors.white;
-const _textLo  = Color(0x99FFFFFF);
+import '../Utils/app_theme.dart';
+// ── Palette ───────────────────────────────────────────────────────────────
+AppTheme get _t     => themeNotifier.theme;
+Color get _bg       => _t.bg;
+Color get _surface  => _t.surface;
+Color get _border   => _t.border;
+Color get _blue     => _t.blue;
+Color get _green    => _t.green;
+Color get _amber    => _t.amber;
+Color get _red      => _t.red;
+Color get _teal     => _t.teal;
+Color get _textHi   => _t.textHi;
+Color get _textLo   => _t.textLo;
 
 // ── Currency / date formatters ────────────────────────────────────────────────
 final _peso = NumberFormat('#,##0.00', 'en_PH');
@@ -201,7 +203,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       lastDate: DateTime(2030),
       builder: (ctx, child) => Theme(
         data: ThemeData.dark().copyWith(
-          colorScheme: const ColorScheme.dark(primary: _blue),
+          colorScheme:  ColorScheme.dark(primary: _blue),
         ),
         child: child!,
       ),
@@ -582,16 +584,16 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Incoming Deliveries',
+             Text('Incoming Deliveries',
                 style: TextStyle(color: _textHi, fontSize: 22,
                     fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
             Text('All purchase orders received into warehouse',
-                style: const TextStyle(color: _textLo, fontSize: 12)),
+                style:  TextStyle(color: _textLo, fontSize: 12)),
           ]),
           // Export all button
           _exportingPdf
-              ? const SizedBox(width: 22, height: 22,
+              ?  SizedBox(width: 22, height: 22,
               child: CircularProgressIndicator(strokeWidth: 2, color: _blue))
               : ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
@@ -633,11 +635,11 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
           child: TextField(
             controller: _searchCtrl,
             onSubmitted: (_) => _load(),
-            style: const TextStyle(color: _textHi, fontSize: 13),
+            style:  TextStyle(color: _textHi, fontSize: 13),
             decoration: InputDecoration(
               hintText: 'Search by PO number…',
-              hintStyle: const TextStyle(color: _textLo, fontSize: 13),
-              prefixIcon: const Icon(Icons.search, color: _textLo, size: 18),
+              hintStyle:  TextStyle(color: _textLo, fontSize: 13),
+              prefixIcon:  Icon(Icons.search, color: _textLo, size: 18),
               filled: true,
               fillColor: _surface,
               contentPadding: const EdgeInsets.symmetric(vertical: 10),
@@ -692,9 +694,9 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
               border: Border.all(color: _red.withOpacity(0.3)),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.clear_all_rounded, color: _red, size: 16),
+               Icon(Icons.clear_all_rounded, color: _red, size: 16),
               const SizedBox(width: 6),
-              const Text('Reset', style: TextStyle(color: _red, fontSize: 12)),
+               Text('Reset', style: TextStyle(color: _red, fontSize: 12)),
             ]),
           ),
         ),
@@ -704,7 +706,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
   // ── Body ──────────────────────────────────────────────────────────────────
   Widget _buildBody() {
-    if (_loading) return const Center(child: CircularProgressIndicator(color: _blue));
+    if (_loading) return  Center(child: CircularProgressIndicator(color: _blue));
     if (_error != null) return _ErrorView(message: _error!, onRetry: _load);
     if (_deliveries.isEmpty) return _EmptyView(onRefresh: _load);
 
@@ -759,30 +761,30 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                 child: Row(children: [
                   Expanded(flex: 2, child: Text(
                     d['po_number'] as String? ?? '-',
-                    style: const TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.w600),
+                    style:  TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.w600),
                   )),
                   Expanded(flex: 2, child: Text(
                     d['warehouse_name'] as String? ?? '-',
-                    style: const TextStyle(color: _textHi, fontSize: 12),
+                    style:  TextStyle(color: _textHi, fontSize: 12),
                   )),
                   Expanded(flex: 2, child: Text(
                     d['received_by'] as String? ?? '-',
-                    style: const TextStyle(color: _textHi, fontSize: 12),
+                    style:  TextStyle(color: _textHi, fontSize: 12),
                   )),
                   Expanded(flex: 2, child: Text(
                     _formatDate(d['delivery_date'] as String?),
-                    style: const TextStyle(color: _textLo, fontSize: 11),
+                    style:  TextStyle(color: _textLo, fontSize: 11),
                   )),
                   Expanded(flex: 1, child: Text(
                     '${_toInt(d['item_count'])}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: _textHi, fontSize: 12),
+                    style:  TextStyle(color: _textHi, fontSize: 12),
                   )),
                   Expanded(flex: 1, child: _StatusBadge(d['status'] as String? ?? '')),
                   Expanded(flex: 2, child: Text(
                     '₱${_peso.format(_toDouble(d['total_amount']))}',
                     textAlign: TextAlign.right,
-                    style: const TextStyle(color: _textHi, fontSize: 13, fontWeight: FontWeight.w700),
+                    style:  TextStyle(color: _textHi, fontSize: 13, fontWeight: FontWeight.w700),
                   )),
                   Expanded(flex: 1, child: Icon(
                     Icons.chevron_right_rounded, color: _textLo, size: 18,
@@ -815,7 +817,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Text(d['po_number'] as String? ?? '-',
-                    style: const TextStyle(color: _blue, fontSize: 15,
+                    style:  TextStyle(color: _blue, fontSize: 15,
                         fontWeight: FontWeight.w700)),
                 _StatusBadge(d['status'] as String? ?? ''),
               ]),
@@ -829,9 +831,9 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
               const SizedBox(height: 8),
               Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Text('${_toInt(d['item_count'])} item(s)',
-                    style: const TextStyle(color: _textLo, fontSize: 12)),
+                    style:  TextStyle(color: _textLo, fontSize: 12)),
                 Text('₱${_peso.format(_toDouble(d['total_amount']))}',
-                    style: const TextStyle(color: _textHi, fontSize: 16,
+                    style:  TextStyle(color: _textHi, fontSize: 16,
                         fontWeight: FontWeight.w700)),
               ]),
             ]),
@@ -852,7 +854,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
         Text('Showing page $current of $totalPages  ($totalRows records)',
-            style: const TextStyle(color: _textLo, fontSize: 12)),
+            style:  TextStyle(color: _textLo, fontSize: 12)),
         Row(children: [
           _PageBtn(icon: Icons.chevron_left_rounded,
               enabled: current > 1,
@@ -873,11 +875,11 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
   static final _inputBorder = OutlineInputBorder(
     borderRadius: BorderRadius.circular(10),
-    borderSide: const BorderSide(color: _border),
+    borderSide:  BorderSide(color: _border),
   );
   static final _focusBorder = OutlineInputBorder(
     borderRadius: BorderRadius.circular(10),
-    borderSide: const BorderSide(color: _blue, width: 1.5),
+    borderSide:  BorderSide(color: _blue, width: 1.5),
   );
 }
 
@@ -1136,9 +1138,9 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(poNum,
-                  style: const TextStyle(color: _textHi, fontSize: 20,
+                  style:  TextStyle(color: _textHi, fontSize: 20,
                       fontWeight: FontWeight.w700)),
-              const Text('Delivery Receipt',
+               Text('Delivery Receipt',
                   style: TextStyle(color: _textLo, fontSize: 12)),
             ]),
             ElevatedButton.icon(
@@ -1154,11 +1156,11 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
           ]),
         ),
         const SizedBox(height: 16),
-        const Divider(color: _border, height: 1),
+         Divider(color: _border, height: 1),
 
         // Content
         Expanded(child: _loading
-            ? const Center(child: CircularProgressIndicator(color: _blue))
+            ?  Center(child: CircularProgressIndicator(color: _blue))
             : _error != null
             ? _ErrorView(message: _error!, onRetry: _loadDetail)
             : _buildSheetBody()),
@@ -1193,7 +1195,7 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
         const SizedBox(height: 20),
 
         // Items table
-        const Text('Delivery Items',
+         Text('Delivery Items',
             style: TextStyle(color: _textHi, fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
 
@@ -1231,23 +1233,23 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
                 ),
                 child: Row(children: [
                   Expanded(flex: 2, child: Text(it['product_code'] as String? ?? '-',
-                      style: const TextStyle(color: _blue, fontSize: 12,
+                      style:  TextStyle(color: _blue, fontSize: 12,
                           fontWeight: FontWeight.w600))),
                   Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(it['item_description'] as String? ?? '-',
-                        style: const TextStyle(color: _textHi, fontSize: 12)),
+                        style:  TextStyle(color: _textHi, fontSize: 12)),
                     Text('${it['category'] ?? ''} · ${it['unit_of_measurement'] ?? ''}',
-                        style: const TextStyle(color: _textLo, fontSize: 10)),
+                        style:  TextStyle(color: _textLo, fontSize: 10)),
                   ])),
                   Expanded(flex: 1, child: Text('${_toInt(it['quantity'])}',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: _textHi, fontSize: 12))),
+                      style:  TextStyle(color: _textHi, fontSize: 12))),
                   Expanded(flex: 2, child: Text('₱${_peso.format(_toDouble(it['unit_price']))}',
                       textAlign: TextAlign.right,
-                      style: const TextStyle(color: _textLo, fontSize: 12))),
+                      style:  TextStyle(color: _textLo, fontSize: 12))),
                   Expanded(flex: 2, child: Text('₱${_peso.format(_toDouble(it['subtotal']))}',
                       textAlign: TextAlign.right,
-                      style: const TextStyle(color: _textHi, fontSize: 13,
+                      style:  TextStyle(color: _textHi, fontSize: 13,
                           fontWeight: FontWeight.w700))),
                 ]),
               );
@@ -1261,11 +1263,11 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
                 border: Border(top: BorderSide(color: _blue.withOpacity(0.3))),
               ),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Total Delivery Amount',
+                 Text('Total Delivery Amount',
                     style: TextStyle(color: _textHi, fontSize: 13,
                         fontWeight: FontWeight.w700)),
                 Text('₱${_peso.format(total)}',
-                    style: const TextStyle(color: _blue, fontSize: 16,
+                    style:  TextStyle(color: _blue, fontSize: 16,
                         fontWeight: FontWeight.w800)),
               ]),
             ),
@@ -1349,8 +1351,8 @@ class _FilterDropdown<T> extends StatelessWidget {
     child: DropdownButtonHideUnderline(child: DropdownButton<T>(
       value: value,
       dropdownColor: _surface,
-      style: const TextStyle(color: _textHi, fontSize: 12),
-      icon: const Icon(Icons.expand_more_rounded, color: _textLo, size: 18),
+      style:  TextStyle(color: _textHi, fontSize: 12),
+      icon:  Icon(Icons.expand_more_rounded, color: _textLo, size: 18),
       items: items.map((it) => DropdownMenuItem<T>(
         value: it,
         child: Text(labelOf(it)),
@@ -1389,7 +1391,7 @@ class _DateChip extends StatelessWidget {
           const SizedBox(width: 6),
           GestureDetector(
             onTap: onClear,
-            child: const Icon(Icons.close_rounded, color: _textLo, size: 14),
+            child:  Icon(Icons.close_rounded, color: _textLo, size: 14),
           ),
         ],
       ]),
@@ -1408,7 +1410,7 @@ class _TableHead extends StatelessWidget {
     flex: flex,
     child: Text(label,
         textAlign: center ? TextAlign.center : right ? TextAlign.right : TextAlign.left,
-        style: const TextStyle(color: _textHi, fontSize: 11, fontWeight: FontWeight.w700)),
+        style:  TextStyle(color: _textHi, fontSize: 11, fontWeight: FontWeight.w700)),
   );
 }
 
@@ -1423,7 +1425,7 @@ class _TH extends StatelessWidget {
     flex: flex,
     child: Text(label,
         textAlign: center ? TextAlign.center : right ? TextAlign.right : TextAlign.left,
-        style: const TextStyle(color: _textLo, fontSize: 11, fontWeight: FontWeight.w600)),
+        style:  TextStyle(color: _textLo, fontSize: 11, fontWeight: FontWeight.w600)),
   );
 }
 
@@ -1438,7 +1440,7 @@ class _CardRow extends StatelessWidget {
     child: Row(children: [
       Icon(icon, color: _textLo, size: 13),
       const SizedBox(width: 6),
-      Expanded(child: Text(label, style: const TextStyle(color: _textLo, fontSize: 12),
+      Expanded(child: Text(label, style:  TextStyle(color: _textLo, fontSize: 12),
           overflow: TextOverflow.ellipsis)),
     ]),
   );
@@ -1503,9 +1505,9 @@ class _ErrorView extends StatelessWidget {
   Widget build(BuildContext context) => Center(child: Padding(
     padding: const EdgeInsets.all(32),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
+       Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
       const SizedBox(height: 16),
-      Text(message, style: const TextStyle(color: _textLo, fontSize: 13),
+      Text(message, style:  TextStyle(color: _textLo, fontSize: 13),
           textAlign: TextAlign.center),
       const SizedBox(height: 20),
       ElevatedButton.icon(
@@ -1526,9 +1528,9 @@ class _EmptyView extends StatelessWidget {
   Widget build(BuildContext context) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
     Icon(Icons.local_shipping_outlined, color: _textLo.withOpacity(0.4), size: 56),
     const SizedBox(height: 16),
-    const Text('No deliveries found', style: TextStyle(color: _textLo, fontSize: 16)),
+     Text('No deliveries found', style: TextStyle(color: _textLo, fontSize: 16)),
     const SizedBox(height: 6),
-    const Text('Try adjusting your filters', style: TextStyle(color: _textLo, fontSize: 13)),
+     Text('Try adjusting your filters', style: TextStyle(color: _textLo, fontSize: 13)),
     const SizedBox(height: 20),
     ElevatedButton.icon(
       style: ElevatedButton.styleFrom(backgroundColor: _blue),

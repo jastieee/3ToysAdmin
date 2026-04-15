@@ -9,20 +9,21 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../db/DBResult.dart';
 import '../db/env.dart';
+import '../Utils/app_theme.dart';
 
 // ── Palette ───────────────────────────────────────────────────────────────────
-const _bg      = Color(0xFF0F1117);
-const _surface = Color(0xFF1A1D27);
-const _border  = Color(0x12FFFFFF);
-const _blue    = Color(0xFF1A73E8);
-const _green   = Color(0xFF34A853);
-const _amber   = Color(0xFFFBBC05);
-const _red     = Color(0xFFEA4335);
-const _purple  = Color(0xFF9C27B0);
-const _cyan    = Color(0xFF00BCD4);
-const _orange  = Color(0xFFFF5722);
-const _textHi  = Colors.white;
-const _textLo  = Color(0x99FFFFFF);
+// const _bg      = Color(0xFF0F1117);
+// const _surface = Color(0xFF1A1D27);
+// const _border  = Color(0x12FFFFFF);
+// const _blue    = Color(0xFF1A73E8);
+// const _green   = Color(0xFF34A853);
+// const _amber   = Color(0xFFFBBC05);
+// const _red     = Color(0xFFEA4335);
+// const _purple  = Color(0xFF9C27B0);
+// const _cyan    = Color(0xFF00BCD4);
+// const _orange  = Color(0xFFFF5722);
+// const _textHi  = Colors.white;
+// const _textLo  = Color(0x99FFFFFF);
 
 final _peso   = NumberFormat('#,##0.00', 'en_PH');
 final _dateFmt = DateFormat('MMM dd, yyyy');
@@ -75,13 +76,13 @@ extension ReportTypeExt on ReportType {
     ReportType.lowStock          => Icons.warning_amber_rounded,
   };
   Color get color => switch (this) {
-    ReportType.dailySales        => _blue,
-    ReportType.salesPerClerk     => _green,
-    ReportType.inventorySummary  => _cyan,
-    ReportType.transfer          => _purple,
-    ReportType.refund            => _amber,
-    ReportType.disposal          => _orange,
-    ReportType.lowStock          => _red,
+    ReportType.dailySales        => AppColors.blue,
+    ReportType.salesPerClerk     => AppColors.green,
+    ReportType.inventorySummary  => AppColors.cyan,
+    ReportType.transfer          => AppColors.purple,
+    ReportType.refund            => AppColors.amber,
+    ReportType.disposal          => AppColors.orange,
+    ReportType.lowStock          => AppColors.red,
   };
 }
 
@@ -170,13 +171,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
     _load();
   }
 
-  Future<void> _pickDate({required bool isFrom}) async {
+  Future<void> _pickDate({required bool isFrom, required AppTheme t}) async {
     final initial = isFrom ? (_dateFrom ?? DateTime.now()) : (_dateTo ?? DateTime.now());
     final picked  = await showDatePicker(
       context: context, initialDate: initial,
       firstDate: DateTime(2020), lastDate: DateTime(2030),
       builder: (ctx, child) => Theme(
-        data: ThemeData.dark().copyWith(colorScheme: const ColorScheme.dark(primary: _blue)),
+        data: themeNotifier.isDark
+            ? ThemeData.dark().copyWith(
+            colorScheme: ColorScheme.dark(primary: t.blue))
+            : ThemeData.light().copyWith(
+            colorScheme: ColorScheme.light(primary: t.blue)),
         child: child!,
       ),
     );
@@ -186,9 +191,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   void _showPdfSnack(String path) {
+    final t = themeNotifier.theme;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('PDF saved: $path'), backgroundColor: _green,
-      action: SnackBarAction(label: 'Open', textColor: Colors.white, onPressed: () => OpenFile.open(path)),
+      content: Text('PDF saved: $path'),
+      backgroundColor: t.green,
+      action: SnackBarAction(
+        label: 'Open',
+        textColor: Colors.white,
+        onPressed: () => OpenFile.open(path),
+      ),
     ));
   }
 
@@ -198,7 +209,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final path = await _buildPdf();
       _showPdfSnack(path);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF failed: $e'), backgroundColor: _red));
+      final t = themeNotifier.theme;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('PDF failed: $e'),
+        backgroundColor: t.red,
+      ));
     } finally {
       if (mounted) setState(() => _exportingPdf = false);
     }
@@ -731,55 +746,61 @@ class _ReportsScreenState extends State<ReportsScreen> {
   // ── UI ────────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _bg,
-      body: Row(children: [
-        _buildSidebar(),
-        Expanded(child: Column(children: [
-          _buildTopBar(),
-          _buildFilterBar(),
-          Expanded(child: _buildContent()),
-        ])),
-      ]),
+    return ValueListenableBuilder<bool>(
+      valueListenable: themeNotifier,
+      builder: (_, __, ___) {
+        final t = themeNotifier.theme;
+        return Scaffold(
+          backgroundColor: t.bg,
+          body: Row(children: [
+            _buildSidebar(t),
+            Expanded(child: Column(children: [
+              _buildTopBar(t),
+              _buildFilterBar(t),
+              Expanded(child: _buildContent(t)),
+            ])),
+          ]),
+        );
+      },
     );
   }
 
   // ── Sidebar ───────────────────────────────────────────────────────────────
-  Widget _buildSidebar() => Container(
+  Widget _buildSidebar(AppTheme t) => Container(
     width: _isWindows ? 220 : 64,
-    decoration: const BoxDecoration(
-      color: _surface, border: Border(right: BorderSide(color: _border)),
+    decoration: BoxDecoration(
+      color: t.surface, border: Border(right: BorderSide(color: t.border)),
     ),
     child: Column(children: [
       const SizedBox(height: 20),
       if (_isWindows) Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Text('Reports', style: TextStyle(color: _textLo, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 1.2)),
+        child: Text('Reports', style: TextStyle(color: t.textLo, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 1.2)),
       ),
-      ...ReportType.values.map((t) => _SidebarItem(
-        type: t,
-        selected: _selected == t,
+      ...ReportType.values.map((type) => _SidebarItem(   // <-- renamed to 'type'
+        type: type,
+        selected: _selected == type,
         compact: !_isWindows,
-        onTap: () => _selectReport(t),
+        onTap: () => _selectReport(type),
       )),
     ]),
   );
 
   // ── Top bar ───────────────────────────────────────────────────────────────
-  Widget _buildTopBar() => Container(
+  Widget _buildTopBar(AppTheme t) => Container(
     padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
     child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(_selected.label, style: const TextStyle(color: _textHi, fontSize: 22, fontWeight: FontWeight.w700)),
+        Text(_selected.label, style:  TextStyle(color: t.textHi, fontSize: 22, fontWeight: FontWeight.w700)),
         const SizedBox(height: 2),
         Text("Three E's Toys — Generated ${DateFormat('MMMM d, yyyy').format(DateTime.now())}",
-            style: const TextStyle(color: _textLo, fontSize: 12)),
+            style:  TextStyle(color: t.textLo, fontSize: 12)),
       ]),
       _exportingPdf
-          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: _blue))
+          ?  SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: t.blue))
           : ElevatedButton.icon(
         style: ElevatedButton.styleFrom(
-          backgroundColor: _blue, foregroundColor: Colors.white,
+          backgroundColor: t.blue, foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         ),
@@ -791,7 +812,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   );
 
   // ── Filter bar ────────────────────────────────────────────────────────────
-  Widget _buildFilterBar() {
+  Widget _buildFilterBar(AppTheme t) {
     final showDates     = _selected != ReportType.inventorySummary;
     final showStore     = [ReportType.dailySales, ReportType.salesPerClerk, ReportType.refund].contains(_selected);
     final showWarehouse = [ReportType.transfer, ReportType.disposal].contains(_selected);
@@ -802,27 +823,36 @@ class _ReportsScreenState extends State<ReportsScreen> {
       child: Wrap(spacing: 10, runSpacing: 8, children: [
         if (showDates) ...[
           _DateChip(
+            t: t,
             label: _dateFrom != null ? 'From: ${_dateFmt.format(_dateFrom!)}' : 'Date From',
             active: _dateFrom != null,
-            onTap: () => _pickDate(isFrom: true),
+            onTap: () => _pickDate(isFrom: true, t: t),
             onClear: _dateFrom != null ? () { setState(() => _dateFrom = null); _load(); } : null,
           ),
           _DateChip(
+            t: t,
             label: _dateTo != null ? 'To: ${_dateFmt.format(_dateTo!)}' : 'Date To',
             active: _dateTo != null,
-            onTap: () => _pickDate(isFrom: false),
+            onTap: () => _pickDate(isFrom: false, t: t),
             onClear: _dateTo != null ? () { setState(() => _dateTo = null); _load(); } : null,
           ),
         ],
         if (showStore && _stores.isNotEmpty)
           _FilterDropdown<int>(
+            t: t,
             value: _storeId ?? 0,
             items: [0, ..._stores.map((s) => _toInt(s['store_id']))],
-            labelOf: (id) => id == 0 ? 'All Stores' : (_stores.firstWhere((s) => _toInt(s['store_id']) == id, orElse: () => {})['store_name'] as String? ?? 'Store $id'),
-            onChanged: (v) { setState(() => _storeId = v == 0 ? null : v); _load(); },
+            labelOf: (id) {
+              if (id == 0) return 'All Stores';
+              final store = _stores.firstWhere((s) => _toInt(s['store_id']) == id, orElse: () => {});
+              final name    = store['store_name'] as String? ?? 'Store $id';
+              final address = store['address']    as String? ?? '';
+              return address.isNotEmpty ? '$name – $address' : name;
+            },            onChanged: (v) { setState(() => _storeId = v == 0 ? null : v); _load(); },
           ),
         if (showWarehouse && _warehouses.isNotEmpty)
           _FilterDropdown<int>(
+            t: t,
             value: _warehouseId ?? 0,
             items: [0, ..._warehouses.map((w) => _toInt(w['warehouse_id']))],
             labelOf: (id) => id == 0 ? 'All Warehouses' : (_warehouses.firstWhere((w) => _toInt(w['warehouse_id']) == id, orElse: () => {})['warehouse_name'] as String? ?? 'Warehouse $id'),
@@ -830,6 +860,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
         if (showThreshold)
           _ThresholdChip(
+            t: t,
             value: _threshold,
             onChanged: (v) { setState(() => _threshold = v); _load(); },
           ),
@@ -841,11 +872,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
             },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: _red.withOpacity(0.1), borderRadius: BorderRadius.circular(8), border: Border.all(color: _red.withOpacity(0.3))),
-              child: Row(mainAxisSize: MainAxisSize.min, children: const [
-                Icon(Icons.clear_all_rounded, color: _red, size: 16),
-                SizedBox(width: 6),
-                Text('Reset', style: TextStyle(color: _red, fontSize: 12)),
+              decoration: BoxDecoration(
+                color: t.red.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: t.red.withOpacity(0.3)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.clear_all_rounded, color: t.red, size: 16),
+                const SizedBox(width: 6),
+                Text('Reset', style: TextStyle(color: t.red, fontSize: 12)),
               ]),
             ),
           ),
@@ -854,12 +889,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   // ── Content ───────────────────────────────────────────────────────────────
-  Widget _buildContent() {
-    if (_loading) return const Center(child: CircularProgressIndicator(color: _blue));
+  Widget _buildContent(AppTheme t) {
+    if (_loading) return  Center(child: CircularProgressIndicator(color: t.blue));
     if (_error != null && _data.isEmpty) return _ErrorView(message: _error!, onRetry: _load);
 
     return RefreshIndicator(
-      color: _blue, backgroundColor: _surface, onRefresh: _load,
+      color: t.blue, backgroundColor: t.surface, onRefresh: _load,
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         physics: const AlwaysScrollableScrollPhysics(),
@@ -886,8 +921,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
 // =============================================================================
 
 class _DailySalesView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final Map<String, dynamic> data;
-  const _DailySalesView({required this.data});
+   _DailySalesView({required this.data});
   @override Widget build(BuildContext context) {
     final rows    = _toList(data['rows']);
     final top     = _toList(data['top_products']);
@@ -896,14 +932,15 @@ class _DailySalesView extends StatelessWidget {
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        _SummaryCard(label: 'Total Days', value: '${rows.length}', color: _blue, icon: Icons.calendar_today_rounded),
+        _SummaryCard(label: 'Total Days', value: '${rows.length}', color: t.blue, icon: Icons.calendar_today_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Transactions', value: '$grandT', color: _green, icon: Icons.receipt_long_rounded),
+        _SummaryCard(label: 'Transactions', value: '$grandT', color: t.green, icon: Icons.receipt_long_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Gross Sales', value: '₱${_peso.format(grand)}', color: _amber, icon: Icons.payments_rounded),
+        _SummaryCard(label: 'Gross Sales', value: '₱${_peso.format(grand)}', color: t.amber, icon: Icons.payments_rounded),
       ]),
       const SizedBox(height: 20),
       _TableContainer(
+        t: themeNotifier.theme,   // ADD
         headers: const ['Date', 'Transactions', 'Customers', 'Gross Sales'],
         flexes: const [2, 1, 1, 2],
         aligns: const [TextAlign.left, TextAlign.center, TextAlign.center, TextAlign.right],
@@ -917,9 +954,10 @@ class _DailySalesView extends StatelessWidget {
       ),
       if (top.isNotEmpty) ...[
         const SizedBox(height: 24),
-        const Text('Top 10 Products', style: TextStyle(color: _textHi, fontSize: 15, fontWeight: FontWeight.w700)),
+         Text('Top 10 Products', style: TextStyle(color: t.textHi, fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         _TableContainer(
+          t: themeNotifier.theme,   // ADD
           headers: const ['Code', 'Item Name', 'Qty Sold', 'Revenue'],
           flexes: const [1, 3, 1, 2],
           aligns: const [TextAlign.left, TextAlign.left, TextAlign.center, TextAlign.right],
@@ -939,19 +977,21 @@ class _DailySalesView extends StatelessWidget {
 }
 
 class _SalesPerClerkView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final Map<String, dynamic> data;
-  const _SalesPerClerkView({required this.data});
+   _SalesPerClerkView({required this.data});
   @override Widget build(BuildContext context) {
     final rows  = _toList(data['rows']);
     final grand = _toDouble(data['grand_total']);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        _SummaryCard(label: 'Clerks Active', value: '${rows.length}', color: _green, icon: Icons.badge_rounded),
+        _SummaryCard(label: 'Clerks Active', value: '${rows.length}', color: t.green, icon: Icons.badge_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Total Sales', value: '₱${_peso.format(grand)}', color: _blue, icon: Icons.payments_rounded),
+        _SummaryCard(label: 'Total Sales', value: '₱${_peso.format(grand)}', color: t.blue, icon: Icons.payments_rounded),
       ]),
       const SizedBox(height: 20),
       _TableContainer(
+        t: themeNotifier.theme,   // ADD
         headers: const ['Clerk Name', 'Transactions', 'Avg Sale', 'Gross Sales'],
         flexes: const [3, 1, 2, 2],
         aligns: const [TextAlign.left, TextAlign.center, TextAlign.right, TextAlign.right],
@@ -969,24 +1009,26 @@ class _SalesPerClerkView extends StatelessWidget {
 }
 
 class _InventorySummaryView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final Map<String, dynamic> data;
-  const _InventorySummaryView({required this.data});
+   _InventorySummaryView({required this.data});
   @override Widget build(BuildContext context) {
     final wh  = _toList(data['warehouse']);
     final st  = _toList(data['store']);
     final sum = Map<String, dynamic>.from(data['summary'] as Map? ?? {});
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        _SummaryCard(label: 'Warehouse Value', value: '₱${_peso.format(_toDouble(sum['warehouse_total_cost']))}', color: _blue,  icon: Icons.warehouse_rounded),
+        _SummaryCard(label: 'Warehouse Value', value: '₱${_peso.format(_toDouble(sum['warehouse_total_cost']))}', color: t.blue,  icon: Icons.warehouse_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Store Value',     value: '₱${_peso.format(_toDouble(sum['store_total_cost']))}',     color: _green, icon: Icons.store_rounded),
+        _SummaryCard(label: 'Store Value',     value: '₱${_peso.format(_toDouble(sum['store_total_cost']))}',     color: t.green, icon: Icons.store_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Combined Value',  value: '₱${_peso.format(_toDouble(sum['combined_value']))}',       color: _amber, icon: Icons.account_balance_wallet_rounded),
+        _SummaryCard(label: 'Combined Value',  value: '₱${_peso.format(_toDouble(sum['combined_value']))}',       color: t.amber, icon: Icons.account_balance_wallet_rounded),
       ]),
       const SizedBox(height: 20),
-      const Text('Warehouse Stock', style: TextStyle(color: _textHi, fontSize: 15, fontWeight: FontWeight.w700)),
+       Text('Warehouse Stock', style: TextStyle(color: t.textHi, fontSize: 15, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       _TableContainer(
+        t: themeNotifier.theme,   // ADD
         headers: const ['Code', 'Description', 'Warehouse', 'Qty', 'Unit Price', 'Total Cost'],
         flexes: const [1, 3, 2, 1, 2, 2],
         aligns: const [TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.center, TextAlign.right, TextAlign.right],
@@ -1002,9 +1044,10 @@ class _InventorySummaryView extends StatelessWidget {
         accentColumn: 0,
       ),
       const SizedBox(height: 24),
-      const Text('Store Stock', style: TextStyle(color: _textHi, fontSize: 15, fontWeight: FontWeight.w700)),
+       Text('Store Stock', style: TextStyle(color: t.textHi, fontSize: 15, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       _TableContainer(
+        t: themeNotifier.theme,   // ADD
         headers: const ['Code', 'Description', 'Store', 'Qty', 'Unit Price', 'Total Cost'],
         flexes: const [1, 3, 2, 1, 2, 2],
         aligns: const [TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.center, TextAlign.right, TextAlign.right],
@@ -1017,7 +1060,7 @@ class _InventorySummaryView extends StatelessWidget {
           '₱${_peso.format(_toDouble(r['total_cost']))}',
         ]).toList(),
         valueAligns: const [TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.center, TextAlign.right, TextAlign.right],
-        accentColumn: 0, accentColor: _green,
+        accentColumn: 0, accentColor: t.green,
       ),
       const SizedBox(height: 24),
     ]);
@@ -1025,16 +1068,17 @@ class _InventorySummaryView extends StatelessWidget {
 }
 
 class _TransferView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final Map<String, dynamic> data;
-  const _TransferView({required this.data});
+   _TransferView({required this.data});
   @override Widget build(BuildContext context) {
     final rows  = _toList(data['rows']);
     final grand = _toDouble(data['grand_total']);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        _SummaryCard(label: 'Transfers', value: '${rows.length}', color: _purple, icon: Icons.swap_horiz_rounded),
+        _SummaryCard(label: 'Transfers', value: '${rows.length}', color: t.purple, icon: Icons.swap_horiz_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Total Value', value: '₱${_peso.format(grand)}', color: _blue, icon: Icons.payments_rounded),
+        _SummaryCard(label: 'Total Value', value: '₱${_peso.format(grand)}', color: t.blue, icon: Icons.payments_rounded),
       ]),
       const SizedBox(height: 20),
       ...rows.asMap().entries.map((entry) {
@@ -1045,46 +1089,46 @@ class _TransferView extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             margin: const EdgeInsets.only(bottom: 2),
             decoration: BoxDecoration(
-              color: _surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-              border: Border.all(color: _purple.withOpacity(0.3)),
+              color: t.surface, borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+              border: Border.all(color: t.purple.withOpacity(0.3)),
             ),
             child: Row(children: [
-              Text(r['transfer_no'] as String? ?? '-', style: const TextStyle(color: _purple, fontSize: 14, fontWeight: FontWeight.w700)),
+              Text(r['transfer_no'] as String? ?? '-', style:  TextStyle(color: t.purple, fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(width: 12),
-              _StatusBadge(r['status'] as String? ?? '', color: _purple),
+              _StatusBadge(r['status'] as String? ?? '', color: t.purple),
               const Spacer(),
-              Text('₱${_peso.format(_toDouble(r['total_value']))}', style: const TextStyle(color: _textHi, fontSize: 15, fontWeight: FontWeight.w700)),
+              Text('₱${_peso.format(_toDouble(r['total_value']))}', style:  TextStyle(color: t.textHi, fontSize: 15, fontWeight: FontWeight.w700)),
             ]),
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
-              color: _bg, border: Border.all(color: _purple.withOpacity(0.15)),
+              color: t.bg, border: Border.all(color: t.purple.withOpacity(0.15)),
             ),
             child: Row(children: [
-              Icon(Icons.warehouse_rounded, size: 13, color: _textLo),
+              Icon(Icons.warehouse_rounded, size: 13, color: t.textLo),
               const SizedBox(width: 6),
-              Text(r['warehouse_name'] as String? ?? '-', style: const TextStyle(color: _textLo, fontSize: 12)),
+              Text(r['warehouse_name'] as String? ?? '-', style:  TextStyle(color: t.textLo, fontSize: 12)),
               const SizedBox(width: 16),
-              Icon(Icons.arrow_forward_rounded, size: 13, color: _purple),
+              Icon(Icons.arrow_forward_rounded, size: 13, color: t.purple),
               const SizedBox(width: 6),
-              Icon(Icons.store_rounded, size: 13, color: _textLo),
+              Icon(Icons.store_rounded, size: 13, color: t.textLo),
               const SizedBox(width: 4),
-              Text(r['store_name'] as String? ?? '-', style: const TextStyle(color: _textLo, fontSize: 12)),
+              Text(r['store_name'] as String? ?? '-', style:  TextStyle(color: t.textLo, fontSize: 12)),
               const Spacer(),
-              Icon(Icons.person_outline_rounded, size: 13, color: _textLo),
+              Icon(Icons.person_outline_rounded, size: 13, color: t.textLo),
               const SizedBox(width: 4),
-              Text(r['transferred_by'] as String? ?? '-', style: const TextStyle(color: _textLo, fontSize: 12)),
+              Text(r['transferred_by'] as String? ?? '-', style:  TextStyle(color: t.textLo, fontSize: 12)),
               const SizedBox(width: 16),
-              Icon(Icons.calendar_today_rounded, size: 13, color: _textLo),
+              Icon(Icons.calendar_today_rounded, size: 13, color: t.textLo),
               const SizedBox(width: 4),
-              Text(_formatDateStr(r['transfer_date'] as String?), style: const TextStyle(color: _textLo, fontSize: 11)),
+              Text(_formatDateStr(r['transfer_date'] as String?), style:  TextStyle(color: t.textLo, fontSize: 11)),
             ]),
           ),
           if (items.isNotEmpty) Container(
             decoration: BoxDecoration(
-              color: _bg.withOpacity(0.5),
-              border: Border.all(color: _purple.withOpacity(0.15)),
+              color: t.bg.withOpacity(0.5),
+              border: Border.all(color: t.purple.withOpacity(0.15)),
               borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
             ),
             child: Column(children: items.asMap().entries.map((e) {
@@ -1093,15 +1137,15 @@ class _TransferView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                 decoration: BoxDecoration(
                   color: e.key.isOdd ? Colors.white.withOpacity(0.02) : Colors.transparent,
-                  border: e.key < items.length - 1 ? Border(bottom: BorderSide(color: _border)) : null,
+                  border: e.key < items.length - 1 ? Border(bottom: BorderSide(color: t.border)) : null,
                 ),
                 child: Row(children: [
-                  Text(it['product_code'] as String? ?? '-', style: const TextStyle(color: _purple, fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text(it['product_code'] as String? ?? '-', style:  TextStyle(color: t.purple, fontSize: 12, fontWeight: FontWeight.w600)),
                   const SizedBox(width: 12),
-                  Expanded(child: Text(it['item_description'] as String? ?? '-', style: const TextStyle(color: _textHi, fontSize: 12))),
-                  Text('${_toDouble(it['quantity']).toStringAsFixed(0)} units', style: const TextStyle(color: _textLo, fontSize: 11)),
+                  Expanded(child: Text(it['item_description'] as String? ?? '-', style:  TextStyle(color: t.textHi, fontSize: 12))),
+                  Text('${_toDouble(it['quantity']).toStringAsFixed(0)} units', style:  TextStyle(color: t.textLo, fontSize: 11)),
                   const SizedBox(width: 16),
-                  Text('₱${_peso.format(_toDouble(it['subtotal']))}', style: const TextStyle(color: _textHi, fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('₱${_peso.format(_toDouble(it['subtotal']))}', style:  TextStyle(color: t.textHi, fontSize: 12, fontWeight: FontWeight.w600)),
                 ]),
               );
             }).toList()),
@@ -1115,8 +1159,9 @@ class _TransferView extends StatelessWidget {
 }
 
 class _RefundView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final Map<String, dynamic> data;
-  const _RefundView({required this.data});
+   _RefundView({required this.data});
   @override Widget build(BuildContext context) {
     if (data['success'] == false) {
       return _NotReadyView(message: data['message'] ?? 'Refunds table not set up yet.', sql: 'refunds + refund_items');
@@ -1125,12 +1170,13 @@ class _RefundView extends StatelessWidget {
     final total = _toDouble(data['summary']?['total_refunded']);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        _SummaryCard(label: 'Refunds', value: '${rows.length}', color: _amber, icon: Icons.assignment_return_rounded),
+        _SummaryCard(label: 'Refunds', value: '${rows.length}', color: t.amber, icon: Icons.assignment_return_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Total Refunded', value: '₱${_peso.format(total)}', color: _red, icon: Icons.money_off_rounded),
+        _SummaryCard(label: 'Total Refunded', value: '₱${_peso.format(total)}', color: t.red, icon: Icons.money_off_rounded),
       ]),
       const SizedBox(height: 20),
       _TableContainer(
+        t: themeNotifier.theme,   // ADD
         headers: const ['#', 'Txn No.', 'Store', 'Reason', 'Processed By', 'Amount'],
         flexes: const [1, 2, 2, 3, 2, 2],
         aligns: const [TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.right],
@@ -1143,7 +1189,7 @@ class _RefundView extends StatelessWidget {
           '₱${_peso.format(_toDouble(r['total_amount']))}',
         ]).toList(),
         valueAligns: const [TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.right],
-        accentColor: _amber,
+        accentColor: t.amber,
       ),
       const SizedBox(height: 24),
     ]);
@@ -1151,8 +1197,9 @@ class _RefundView extends StatelessWidget {
 }
 
 class _DisposalView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final Map<String, dynamic> data;
-  const _DisposalView({required this.data});
+   _DisposalView({required this.data});
   @override Widget build(BuildContext context) {
     if (data['success'] == false) {
       return _NotReadyView(message: data['message'] ?? 'Disposals table not set up yet.', sql: 'disposals + disposal_items');
@@ -1161,12 +1208,13 @@ class _DisposalView extends StatelessWidget {
     final total = _toDouble(data['summary']?['total_loss']);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        _SummaryCard(label: 'Disposals', value: '${rows.length}', color: _orange, icon: Icons.delete_sweep_rounded),
+        _SummaryCard(label: 'Disposals', value: '${rows.length}', color: t.orange, icon: Icons.delete_sweep_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Total Loss', value: '₱${_peso.format(total)}', color: _red, icon: Icons.trending_down_rounded),
+        _SummaryCard(label: 'Total Loss', value: '₱${_peso.format(total)}', color: t.red, icon: Icons.trending_down_rounded),
       ]),
       const SizedBox(height: 20),
       _TableContainer(
+        t: themeNotifier.theme,   // ADD
         headers: const ['Date', 'Warehouse', 'Reason', 'Disposed By', 'Items', 'Total Loss'],
         flexes: const [2, 2, 3, 2, 1, 2],
         aligns: const [TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.center, TextAlign.right],
@@ -1179,7 +1227,7 @@ class _DisposalView extends StatelessWidget {
           '₱${_peso.format(_toDouble(r['total_loss']))}',
         ]).toList(),
         valueAligns: const [TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.center, TextAlign.right],
-        accentColor: _orange,
+        accentColor: t.orange,
       ),
       const SizedBox(height: 24),
     ]);
@@ -1187,22 +1235,23 @@ class _DisposalView extends StatelessWidget {
 }
 
 class _LowStockView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final Map<String, dynamic> data;
   final int threshold;
-  const _LowStockView({required this.data, required this.threshold});
+   _LowStockView({required this.data, required this.threshold});
   @override Widget build(BuildContext context) {
     final all    = _toList(data['all']);
     final counts = Map<String, dynamic>.from(data['counts'] as Map? ?? {});
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        _SummaryCard(label: 'Warehouse', value: '${_toInt(counts['warehouse'])} items', color: _blue, icon: Icons.warehouse_rounded),
+        _SummaryCard(label: 'Warehouse', value: '${_toInt(counts['warehouse'])} items', color: t.blue, icon: Icons.warehouse_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Store', value: '${_toInt(counts['store'])} items', color: _green, icon: Icons.store_rounded),
+        _SummaryCard(label: 'Store', value: '${_toInt(counts['store'])} items', color: t.green, icon: Icons.store_rounded),
         const SizedBox(width: 10),
-        _SummaryCard(label: 'Total Alerts', value: '${_toInt(counts['total'])}', color: _red, icon: Icons.warning_amber_rounded),
+        _SummaryCard(label: 'Total Alerts', value: '${_toInt(counts['total'])}', color: t.red, icon: Icons.warning_amber_rounded),
       ]),
       const SizedBox(height: 20),
-      Text('Items at or below $threshold units', style: TextStyle(color: _red.withOpacity(0.8), fontSize: 13)),
+      Text('Items at or below $threshold units', style: TextStyle(color: t.red.withOpacity(0.8), fontSize: 13)),
       const SizedBox(height: 10),
       ...all.asMap().entries.map((entry) {
         final r = entry.value;
@@ -1212,38 +1261,39 @@ class _LowStockView extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: _surface, borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: _red.withOpacity(qty == 0 ? 0.5 : 0.2)),
+            color: t.surface, borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: t.red.withOpacity(qty == 0 ? 0.5 : 0.2)),
           ),
           child: Row(children: [
             Container(
               width: 44, height: 44,
-              decoration: BoxDecoration(color: _red.withOpacity(0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: _red.withOpacity(0.3))),
-              child: Center(child: Text('$qty', style: TextStyle(color: qty == 0 ? _red : _amber, fontSize: 16, fontWeight: FontWeight.w800))),
+              decoration: BoxDecoration(color: t.red.withOpacity(0.1), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.red.withOpacity(0.3))),
+              child: Center(child: Text('$qty', style: TextStyle(color: qty == 0 ? t.red : t.amber, fontSize: 16, fontWeight: FontWeight.w800))),
             ),
             const SizedBox(width: 14),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Text(r['product_code'] as String? ?? '-', style: const TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(r['product_code'] as String? ?? '-', style:  TextStyle(color: t.blue, fontSize: 13, fontWeight: FontWeight.w600)),
                 const SizedBox(width: 8),
-                _StatusBadge(r['source'] as String? ?? '', color: r['source'] == 'Warehouse' ? _blue : _green),
+                _StatusBadge(r['source'] as String? ?? '', color: r['source'] == 'Warehouse' ? t.blue : t.green),
               ]),
               const SizedBox(height: 2),
-              Text(r['item_description'] as String? ?? '-', style: const TextStyle(color: _textHi, fontSize: 13)),
+              Text(r['item_description'] as String? ?? '-', style:  TextStyle(color: t.textHi, fontSize: 13)),
               const SizedBox(height: 2),
-              Text(r['location_name'] as String? ?? '-', style: const TextStyle(color: _textLo, fontSize: 11)),
+              Text(r['location_name'] as String? ?? '-', style:  TextStyle(color: t.textLo, fontSize: 11)),
               const SizedBox(height: 6),
               ClipRRect(
                 borderRadius: BorderRadius.circular(3),
                 child: LinearProgressIndicator(
                   value: pct, minHeight: 4,
-                  backgroundColor: _red.withOpacity(0.15),
-                  valueColor: AlwaysStoppedAnimation<Color>(qty == 0 ? _red : _amber),
+                  backgroundColor: t.red.withOpacity(0.15),
+                  valueColor: AlwaysStoppedAnimation<Color>(qty == 0 ? t.red : t.amber),
+
                 ),
               ),
             ])),
             const SizedBox(width: 14),
-            Text('₱${_peso.format(_toDouble(r['unit_price']))}', style: const TextStyle(color: _textLo, fontSize: 12)),
+            Text('₱${_peso.format(_toDouble(r['unit_price']))}', style:  TextStyle(color: t.textLo, fontSize: 12)),
           ]),
         );
       }),
@@ -1254,24 +1304,25 @@ class _LowStockView extends StatelessWidget {
 
 // ── "Table Not Ready" placeholder ─────────────────────────────────────────────
 class _NotReadyView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final String message, sql;
-  const _NotReadyView({required this.message, required this.sql});
+   _NotReadyView({required this.message, required this.sql});
   @override Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(32),
-    decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: _amber.withOpacity(0.3))),
+    decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: t.amber.withOpacity(0.3))),
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Icon(Icons.construction_rounded, color: _amber, size: 22),
+        Icon(Icons.construction_rounded, color: t.amber, size: 22),
         const SizedBox(width: 10),
-        const Text('Tables Not Yet Created', style: TextStyle(color: _amber, fontSize: 16, fontWeight: FontWeight.w700)),
+         Text('Tables Not Yet Created', style: TextStyle(color: t.amber, fontSize: 16, fontWeight: FontWeight.w700)),
       ]),
       const SizedBox(height: 12),
-      Text(message, style: const TextStyle(color: _textLo, fontSize: 13)),
+      Text(message, style:  TextStyle(color: t.textLo, fontSize: 13)),
       const SizedBox(height: 16),
       Container(
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: _bg, borderRadius: BorderRadius.circular(8)),
-        child: Text('Run the SQL at the bottom of reports.php\nto create the $sql tables in your database.', style: const TextStyle(color: _textHi, fontSize: 12, fontFamily: 'monospace')),
+        decoration: BoxDecoration(color: t.bg, borderRadius: BorderRadius.circular(8)),
+        child: Text('Run the SQL at the bottom of reports.php\nto create the $sql tables in your database.', style:  TextStyle(color: t.textHi, fontSize: 12, fontFamily: 'monospace')),
       ),
     ]),
   );
@@ -1288,6 +1339,8 @@ class _SidebarItem extends StatelessWidget {
   const _SidebarItem({required this.type, required this.selected, required this.compact, required this.onTap});
 
   @override Widget build(BuildContext context) {
+    final t = themeNotifier.theme;
+
     final c = type.color;
     return GestureDetector(
       onTap: onTap,
@@ -1300,11 +1353,11 @@ class _SidebarItem extends StatelessWidget {
           border: selected ? Border.all(color: c.withOpacity(0.35)) : null,
         ),
         child: compact
-            ? Center(child: Icon(type.icon, color: selected ? c : _textLo, size: 20))
+            ? Center(child: Icon(type.icon, color: selected ? c : t.textLo, size: 20))
             : Row(children: [
-          Icon(type.icon, color: selected ? c : _textLo, size: 18),
+          Icon(type.icon, color: selected ? c : t.textLo, size: 18),
           const SizedBox(width: 10),
-          Expanded(child: Text(type.label, style: TextStyle(color: selected ? c : _textLo, fontSize: 12, fontWeight: selected ? FontWeight.w700 : FontWeight.normal), overflow: TextOverflow.ellipsis)),
+          Expanded(child: Text(type.label, style: TextStyle(color: selected ? c : t.textLo, fontSize: 12, fontWeight: selected ? FontWeight.w700 : FontWeight.normal), overflow: TextOverflow.ellipsis)),
         ]),
       ),
     );
@@ -1333,7 +1386,7 @@ class _SummaryCard extends StatelessWidget {
 class _StatusBadge extends StatelessWidget {
   final String status;
   final Color color;
-  const _StatusBadge(this.status, {this.color = _blue});
+  const _StatusBadge(this.status, {this.color = AppColors.blue});
   @override Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
     decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(6), border: Border.all(color: color.withOpacity(0.4))),
@@ -1342,32 +1395,35 @@ class _StatusBadge extends StatelessWidget {
 }
 
 class _TableContainer extends StatelessWidget {
+  final AppTheme t;                          // ADD
   final List<String>  headers;
   final List<int>     flexes;
   final List<TextAlign> aligns, valueAligns;
   final List<List<String>> rows;
   final int? accentColumn;
   final Color accentColor;
-  const _TableContainer({
+
+  const _TableContainer({                    // CONSTRUCTOR goes here, NOT inside build
+    required this.t,
     required this.headers, required this.flexes,
     required this.aligns,  required this.valueAligns,
     required this.rows,    this.accentColumn = 0,
-    this.accentColor = _blue,
+    this.accentColor = AppColors.blue,
   });
 
   @override Widget build(BuildContext context) {
     if (rows.isEmpty) return Container(
       padding: const EdgeInsets.all(32),
-      decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: _border)),
-      child: const Center(child: Text('No data found for the selected filters.', style: TextStyle(color: _textLo, fontSize: 13))),
+      decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.border)),
+      child: Center(child: Text('No data found for the selected filters.', style: TextStyle(color: t.textLo, fontSize: 13))),
     );
     return Container(
-      decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: _border)),
+      decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.border)),
       child: Column(children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(color: _blue.withOpacity(0.12), borderRadius: const BorderRadius.vertical(top: Radius.circular(12))),
-          child: Row(children: List.generate(headers.length, (i) => Expanded(flex: flexes[i], child: Text(headers[i], textAlign: aligns[i], style: const TextStyle(color: _textHi, fontSize: 11, fontWeight: FontWeight.w700))))),
+          decoration: BoxDecoration(color: t.blue.withOpacity(0.12), borderRadius: const BorderRadius.vertical(top: Radius.circular(12))),
+          child: Row(children: List.generate(headers.length, (i) => Expanded(flex: flexes[i], child: Text(headers[i], textAlign: aligns[i], style: TextStyle(color: t.textHi, fontSize: 11, fontWeight: FontWeight.w700))))),
         ),
         ...rows.asMap().entries.map((entry) {
           final i = entry.key; final row = entry.value;
@@ -1375,13 +1431,13 @@ class _TableContainer extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             decoration: BoxDecoration(
               color: i.isOdd ? Colors.white.withOpacity(0.02) : Colors.transparent,
-              border: i < rows.length - 1 ? Border(bottom: BorderSide(color: _border)) : null,
+              border: i < rows.length - 1 ? Border(bottom: BorderSide(color: t.border)) : null,
             ),
             child: Row(children: List.generate(row.length, (j) => Expanded(
               flex: flexes[j],
               child: Text(row[j], textAlign: valueAligns[j],
                   style: TextStyle(
-                    color: j == accentColumn ? accentColor : _textHi,
+                    color: j == accentColumn ? accentColor : t.textHi,
                     fontSize: 12,
                     fontWeight: j == accentColumn ? FontWeight.w600 : FontWeight.normal,
                   )),
@@ -1396,14 +1452,15 @@ class _TableContainer extends StatelessWidget {
 class _FilterDropdown<T> extends StatelessWidget {
   final T value; final List<T> items;
   final String Function(T) labelOf; final void Function(T?) onChanged;
-  const _FilterDropdown({required this.value, required this.items, required this.labelOf, required this.onChanged});
+  final AppTheme t;
+  const _FilterDropdown({required this.t, required this.value, required this.items, required this.labelOf, required this.onChanged});
   @override Widget build(BuildContext context) => Container(
     height: 42, padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: _border)),
+    decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: t.border)),
     child: DropdownButtonHideUnderline(child: DropdownButton<T>(
-      value: value, dropdownColor: _surface,
-      style: const TextStyle(color: _textHi, fontSize: 12),
-      icon: const Icon(Icons.expand_more_rounded, color: _textLo, size: 18),
+      value: value, dropdownColor: t.surface,
+      style: TextStyle(color: t.textHi, fontSize: 12),
+      icon: Icon(Icons.expand_more_rounded, color: t.textLo, size: 18),
       items: items.map((it) => DropdownMenuItem<T>(value: it, child: Text(labelOf(it)))).toList(),
       onChanged: onChanged,
     )),
@@ -1413,23 +1470,24 @@ class _FilterDropdown<T> extends StatelessWidget {
 class _DateChip extends StatelessWidget {
   final String label; final bool active;
   final VoidCallback onTap; final VoidCallback? onClear;
-  const _DateChip({required this.label, required this.active, required this.onTap, this.onClear});
+  final AppTheme t;
+  const _DateChip({required this.t, required this.label, required this.active, required this.onTap, this.onClear});
   @override Widget build(BuildContext context) => GestureDetector(
     onTap: onTap,
     child: Container(
       height: 42, padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: active ? _blue.withOpacity(0.12) : _surface,
+        color: active ? t.blue.withOpacity(0.12) : t.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: active ? _blue.withOpacity(0.4) : _border),
+        border: Border.all(color: active ? t.blue.withOpacity(0.4) : t.border),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.calendar_today_rounded, color: active ? _blue : _textLo, size: 15),
+        Icon(Icons.calendar_today_rounded, color: active ? t.blue : t.textLo, size: 15),
         const SizedBox(width: 8),
-        Text(label, style: TextStyle(color: active ? _blue : _textLo, fontSize: 12)),
+        Text(label, style: TextStyle(color: active ? t.blue : t.textLo, fontSize: 12)),
         if (onClear != null) ...[
           const SizedBox(width: 6),
-          GestureDetector(onTap: onClear, child: const Icon(Icons.close_rounded, color: _textLo, size: 14)),
+          GestureDetector(onTap: onClear, child: Icon(Icons.close_rounded, color: t.textLo, size: 14)),
         ],
       ]),
     ),
@@ -1437,20 +1495,23 @@ class _DateChip extends StatelessWidget {
 }
 
 class _ThresholdChip extends StatelessWidget {
-  final int value; final void Function(int) onChanged;
-  const _ThresholdChip({required this.value, required this.onChanged});
+  final AppTheme t;              // ADD
+  final int value;
+  final void Function(int) onChanged;
+  const _ThresholdChip({required this.t, required this.value, required this.onChanged});  // ADD t, make const
+
   @override Widget build(BuildContext context) => Container(
     height: 42, padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: BoxDecoration(color: _red.withOpacity(0.08), borderRadius: BorderRadius.circular(10), border: Border.all(color: _red.withOpacity(0.3))),
+    decoration: BoxDecoration(color: t.red.withOpacity(0.08), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.red.withOpacity(0.3))),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.warning_amber_rounded, color: _red, size: 15),
+      Icon(Icons.warning_amber_rounded, color: t.red, size: 15),
       const SizedBox(width: 8),
-      const Text('Threshold:', style: TextStyle(color: _textLo, fontSize: 12)),
+      Text('Threshold:', style: TextStyle(color: t.textLo, fontSize: 12)),
       const SizedBox(width: 8),
       DropdownButtonHideUnderline(child: DropdownButton<int>(
-        value: value, dropdownColor: _surface,
-        style: const TextStyle(color: _red, fontSize: 12, fontWeight: FontWeight.w700),
-        icon: const Icon(Icons.expand_more_rounded, color: _textLo, size: 16),
+        value: value, dropdownColor: t.surface,
+        style: TextStyle(color: t.red, fontSize: 12, fontWeight: FontWeight.w700),
+        icon: Icon(Icons.expand_more_rounded, color: t.textLo, size: 16),
         items: [5, 10, 15, 20, 25, 50].map((v) => DropdownMenuItem(value: v, child: Text('$v'))).toList(),
         onChanged: (v) { if (v != null) onChanged(v); },
       )),
@@ -1459,17 +1520,18 @@ class _ThresholdChip extends StatelessWidget {
 }
 
 class _ErrorView extends StatelessWidget {
+  final t = themeNotifier.theme;
   final String message; final VoidCallback onRetry;
-  const _ErrorView({required this.message, required this.onRetry});
+   _ErrorView({required this.message, required this.onRetry});
   @override Widget build(BuildContext context) => Center(child: Padding(
     padding: const EdgeInsets.all(32),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
+       Icon(Icons.cloud_off_rounded, color: t.textLo, size: 48),
       const SizedBox(height: 16),
-      Text(message, style: const TextStyle(color: _textLo, fontSize: 13), textAlign: TextAlign.center),
+      Text(message, style:  TextStyle(color: t.textLo, fontSize: 13), textAlign: TextAlign.center),
       const SizedBox(height: 20),
       ElevatedButton.icon(
-        style: ElevatedButton.styleFrom(backgroundColor: _blue),
+        style: ElevatedButton.styleFrom(backgroundColor: t.blue),
         onPressed: onRetry,
         icon: const Icon(Icons.refresh_rounded, size: 16),
         label: const Text('Retry'),

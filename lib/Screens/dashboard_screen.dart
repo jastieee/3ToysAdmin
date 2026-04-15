@@ -8,17 +8,19 @@ import 'user_management_screen.dart';
 import 'product_management_screen.dart';
 import 'inventory_screen.dart';
 import 'reports_screen.dart';
-
+import '../Utils/app_theme.dart';
 // ── Palette ───────────────────────────────────────────────────────────────
-const _bg      = Color(0xFF0F1117);
-const _surface = Color(0xFF1A1D27);
-const _border  = Color(0x12FFFFFF);
-const _blue    = Color(0xFF1A73E8);
-const _green   = Color(0xFF34A853);
-const _amber   = Color(0xFFFBBC05);
-const _red     = Color(0xFFEA4335);
-const _textHi  = Colors.white;
-const _textLo  = Color(0x99FFFFFF);
+AppTheme get _t     => themeNotifier.theme;
+Color get _bg       => _t.bg;
+Color get _surface  => _t.surface;
+Color get _border   => _t.border;
+Color get _blue     => _t.blue;
+Color get _green    => _t.green;
+Color get _amber    => _t.amber;
+Color get _red      => _t.red;
+Color get _teal     => _t.teal;
+Color get _textHi   => _t.textHi;
+Color get _textLo   => _t.textLo;
 
 // Safe numeric helpers — handles int, double, or String from PHP JSON
 double _toDouble(dynamic v) {
@@ -36,6 +38,8 @@ int _toInt(dynamic v) {
   if (v is String) return int.tryParse(v) ?? 0;
   return 0;
 }
+
+bool _sidebarOpen = false;
 
 // ── Safe list helper ──────────────────────────────────────────────────────
 List<Map<String, dynamic>> _toList(dynamic v) =>
@@ -87,37 +91,85 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) =>
       _isWindows ? _windowsLayout() : _androidLayout();
 
+
   Widget _windowsLayout() => Scaffold(
     backgroundColor: _bg,
     body: Row(children: [
-      Container(
-        width: 220, color: _surface,
+      // Animated sidebar
+      AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+        width: _sidebarOpen ? 220 : 60,
+        color: _surface,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // Toggle button
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
+            padding: const EdgeInsets.fromLTRB(10, 32, 10, 24),
             child: Row(children: [
-              Container(
-                width: 36, height: 36,
-                decoration: BoxDecoration(
-                  color: _blue.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _blue.withOpacity(0.4)),
+              IconButton(
+                icon: Icon(
+                  _sidebarOpen ? Icons.menu_open_rounded : Icons.menu_rounded,
+                  color: _textHi,
                 ),
-                child: const Icon(Icons.storefront_rounded, color: _blue, size: 20),
+                onPressed: () => setState(() => _sidebarOpen = !_sidebarOpen),
               ),
-              const SizedBox(width: 12),
-              const Expanded(child: Text("Three E's",
+              if (_sidebarOpen) ...[
+                const SizedBox(width: 8),
+                 Expanded(child: Text("Three E's",
                   style: TextStyle(color: _textHi, fontWeight: FontWeight.w700, fontSize: 15),
-                  overflow: TextOverflow.ellipsis)),
+                  overflow: TextOverflow.ellipsis,
+                )),
+              ],
             ]),
           ),
+          // Nav items
           ...List.generate(_destinations.length, (i) => _SidebarItem(
-            icon: _destinations[i].icon, label: _destinations[i].label,
+            icon: _destinations[i].icon,
+            label: _destinations[i].label,
             selected: _selectedIndex == i,
+            showLabel: _sidebarOpen,         // ← pass this new param
             onTap: () => setState(() => _selectedIndex = i),
           )),
           const Spacer(),
-          _userTile(),
+// Theme toggle
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: themeNotifier,
+              builder: (_, isDark, __) => GestureDetector(
+                onTap: () => setState(() => themeNotifier.toggle()),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 0, vertical: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(children: [
+                    Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                        color: _textLo, size: 20),
+                    if (_sidebarOpen) ...[
+                      const SizedBox(width: 12),
+                      Text(isDark ? 'Light Mode' : 'Dark Mode',
+                          style: TextStyle(color: _textLo, fontSize: 14)),
+                    ],
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          if (_sidebarOpen)
+            _userTile()
+          else
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16, left: 10),
+              child: CircleAvatar(
+                backgroundColor: _blue.withOpacity(0.15),
+                radius: 18,
+                child: Text(_initials,
+                    style: TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.bold)),
+              ),
+            ),
           const SizedBox(height: 16),
         ]),
       ),
@@ -129,7 +181,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     backgroundColor: _bg,
     appBar: AppBar(
       backgroundColor: _surface, elevation: 0,
-      title: const Row(children: [
+      title:  Row(children: [
         Icon(Icons.storefront_rounded, color: _blue, size: 22),
         SizedBox(width: 10),
         Text("Three E's", style: TextStyle(color: _textHi, fontWeight: FontWeight.w700, fontSize: 16)),
@@ -138,7 +190,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         padding: const EdgeInsets.only(right: 12),
         child: CircleAvatar(
           backgroundColor: _blue.withOpacity(0.15), radius: 18,
-          child: Text(_initials, style: const TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.bold)),
+          child: Text(_initials, style:  TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.bold)),
         ),
       )],
     ),
@@ -166,13 +218,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           border: Border.all(color: _border)),
       child: Row(children: [
         CircleAvatar(backgroundColor: _blue.withOpacity(0.15), radius: 18,
-            child: Text(_initials, style: const TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.bold))),
+            child: Text(_initials, style:  TextStyle(color: _blue, fontSize: 13, fontWeight: FontWeight.bold))),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(name, style: const TextStyle(color: _textHi, fontSize: 13, fontWeight: FontWeight.w600),
+          Text(name, style:  TextStyle(color: _textHi, fontSize: 13, fontWeight: FontWeight.w600),
               overflow: TextOverflow.ellipsis),
           if (email.isNotEmpty)
-            Text(email, style: const TextStyle(color: _textLo, fontSize: 11), overflow: TextOverflow.ellipsis),
+            Text(email, style:  TextStyle(color: _textLo, fontSize: 11), overflow: TextOverflow.ellipsis),
         ])),
       ]),
     );
@@ -213,7 +265,7 @@ class _DashboardTabState extends State<_DashboardTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator(color: _blue));
+    if (_loading) return  Center(child: CircularProgressIndicator(color: _blue));
     if (_error != null) return _ErrorView(message: _error!, onRetry: _load);
 
     List<Map<String, dynamic>> _asList(String key) =>
@@ -236,14 +288,14 @@ class _DashboardTabState extends State<_DashboardTab> {
         padding: const EdgeInsets.all(24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Dashboard',
                   style: TextStyle(color: _textHi, fontSize: 24, fontWeight: FontWeight.w700)),
               SizedBox(height: 2),
               Text('Pull to refresh', style: TextStyle(color: _textLo, fontSize: 12)),
             ]),
             IconButton(
-              icon: const Icon(Icons.refresh_rounded, color: _textLo),
+              icon:  Icon(Icons.refresh_rounded, color: _textLo),
               onPressed: _load,
             ),
           ]),
@@ -253,8 +305,6 @@ class _DashboardTabState extends State<_DashboardTab> {
           _buildChartsRow(context, weeklySales, salesByProduct),
           const SizedBox(height: 20),
           _buildBottomRow(context, recentTrx, storeLowStock, warehouseLowStock),
-          const SizedBox(height: 20),
-          const _QuickActions(),
         ]),
       ),
     );
@@ -359,13 +409,13 @@ class _StatCard extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Expanded(child: Text(label,
-                style: const TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500))),
+                style:  TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500))),
             Container(padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
                 child: Icon(icon, color: color, size: 16)),
           ]),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(value, style: const TextStyle(color: _textHi, fontSize: 20, fontWeight: FontWeight.w700)),
+            Text(value, style:  TextStyle(color: _textHi, fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 2),
             Text(sub, style: TextStyle(color: color, fontSize: 11)),
           ]),
@@ -384,7 +434,7 @@ class _SalesChart extends StatelessWidget {
   Widget build(BuildContext context) {
     if (weeklyData.isEmpty) {
       return _Card(title: 'Weekly Sales', child:
-      const SizedBox(height: 180, child: Center(
+       SizedBox(height: 180, child: Center(
           child: Text('No sales data yet', style: TextStyle(color: _textLo)))));
     }
 
@@ -410,7 +460,7 @@ class _SalesChart extends StatelessWidget {
             getTitlesWidget: (v, _) {
               final i = v.toInt();
               if (i < 0 || i >= labels.length) return const SizedBox();
-              return Text(labels[i], style: const TextStyle(color: _textLo, fontSize: 10));
+              return Text(labels[i], style:  TextStyle(color: _textLo, fontSize: 10));
             },
           )),
         ),
@@ -438,7 +488,7 @@ class _SalesChart extends StatelessWidget {
 class _ProductPieChart extends StatelessWidget {
   final List<Map<String, dynamic>> data;
   const _ProductPieChart({required this.data});
-  static const _colors = [_blue, _green, _amber, _red, Color(0xFF9C27B0)];
+  static  List<Color> _colors = [_blue, _green, _amber, _red, Color(0xFF9C27B0)];
 
   String _shortName(String desc) {
     final clean = desc.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -449,7 +499,7 @@ class _ProductPieChart extends StatelessWidget {
   Widget build(BuildContext context) {
     if (data.isEmpty) {
       return _Card(title: 'Top Products', child:
-      const SizedBox(height: 180, child: Center(
+       SizedBox(height: 180, child: Center(
           child: Text('No data yet', style: TextStyle(color: _textLo)))));
     }
 
@@ -481,7 +531,7 @@ class _ProductPieChart extends StatelessWidget {
                   decoration: BoxDecoration(color: _colors[i % _colors.length], shape: BoxShape.circle)),
               const SizedBox(width: 5),
               Text(_shortName((data[i]['item_description'] as String?) ?? ''),
-                  style: const TextStyle(color: _textLo, fontSize: 10)),
+                  style:  TextStyle(color: _textLo, fontSize: 10)),
             ]),
           )),
         ),
@@ -501,7 +551,7 @@ class _RecentOrders extends StatelessWidget {
   Widget build(BuildContext context) {
     if (data.isEmpty) {
       return _Card(title: 'Recent Transactions', child:
-      const Center(child: Padding(
+       Center(child: Padding(
           padding: EdgeInsets.all(16),
           child: Text('No transactions yet', style: TextStyle(color: _textLo)))));
     }
@@ -520,16 +570,16 @@ class _RecentOrders extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 7),
           child: Row(children: [
             Expanded(flex: 2, child: Text(trxNo,
-                style: const TextStyle(color: _blue, fontSize: 11, fontWeight: FontWeight.w600))),
+                style:  TextStyle(color: _blue, fontSize: 11, fontWeight: FontWeight.w600))),
             Expanded(flex: 2, child: Text(customer,
-                style: const TextStyle(color: _textHi, fontSize: 11))),
+                style:  TextStyle(color: _textHi, fontSize: 11))),
             Expanded(flex: 1, child: Text('$items items',
-                style: const TextStyle(color: _textLo, fontSize: 10))),
+                style:  TextStyle(color: _textLo, fontSize: 10))),
             Expanded(flex: 2, child: Text('₱$amount',
-                style: const TextStyle(color: _textHi, fontSize: 12, fontWeight: FontWeight.w700),
+                style:  TextStyle(color: _textHi, fontSize: 12, fontWeight: FontWeight.w700),
                 textAlign: TextAlign.right)),
             const SizedBox(width: 8),
-            Text(time, style: const TextStyle(color: _textLo, fontSize: 10)),
+            Text(time, style:  TextStyle(color: _textLo, fontSize: 10)),
           ]),
         );
       }).toList()),
@@ -555,7 +605,7 @@ class _LowStockAlerts extends StatelessWidget {
     if (data.isEmpty) {
       return _Card(
         title: title, titleAccentColor: _green,
-        child: const Padding(
+        child:  Padding(
           padding: EdgeInsets.all(8),
           child: Row(children: [
             Icon(Icons.check_circle_rounded, color: _green, size: 18),
@@ -580,7 +630,7 @@ class _LowStockAlerts extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Expanded(child: Text(name,
-                  style: const TextStyle(color: _textHi, fontSize: 12),
+                  style:  TextStyle(color: _textHi, fontSize: 12),
                   overflow: TextOverflow.ellipsis)),
               Text('$qty / $threshold',
                   style: TextStyle(
@@ -605,7 +655,7 @@ class _LowStockAlerts extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _QuickActions extends StatelessWidget {
   const _QuickActions();
-  static const _actions = [
+  static  List<({Color color, IconData icon, String label})> _actions = [
     (label: 'New Order',    icon: Icons.add_shopping_cart_rounded, color: _blue),
     (label: 'Add Item',     icon: Icons.add_box_rounded,           color: _green),
     (label: 'View Reports', icon: Icons.bar_chart_rounded,         color: _amber),
@@ -667,7 +717,7 @@ class _Card extends StatelessWidget {
       ]),
       if (subtitle != null) ...[
         const SizedBox(height: 2),
-        Text(subtitle!, style: const TextStyle(color: _textLo, fontSize: 12)),
+        Text(subtitle!, style:  TextStyle(color: _textLo, fontSize: 12)),
       ],
       const SizedBox(height: 16),
       child,
@@ -679,17 +729,24 @@ class _Card extends StatelessWidget {
 // Sidebar item
 // ─────────────────────────────────────────────────────────────────────────────
 class _SidebarItem extends StatelessWidget {
-  final IconData icon; final String label;
-  final bool selected; final VoidCallback onTap;
-  const _SidebarItem({required this.icon, required this.label,
-    required this.selected, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final bool showLabel;   // ← add this
+  final VoidCallback onTap;
+
+  const _SidebarItem({
+    required this.icon, required this.label,
+    required this.selected, required this.onTap,
+    this.showLabel = true,   // ← default true
+  });
 
   @override
   Widget build(BuildContext context) => GestureDetector(
     onTap: onTap,
     child: Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
       decoration: BoxDecoration(
         color: selected ? _blue.withOpacity(0.12) : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
@@ -697,16 +754,18 @@ class _SidebarItem extends StatelessWidget {
       ),
       child: Row(children: [
         Icon(icon, color: selected ? _blue : _textLo, size: 20),
-        const SizedBox(width: 12),
-        Text(label, style: TextStyle(
+        if (showLabel) ...[
+          const SizedBox(width: 12),
+          Text(label, style: TextStyle(
             color: selected ? _blue : _textLo,
             fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-            fontSize: 14)),
+            fontSize: 14,
+          )),
+        ],
       ]),
     ),
   );
 }
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Error view
 // ─────────────────────────────────────────────────────────────────────────────
@@ -718,9 +777,9 @@ class _ErrorView extends StatelessWidget {
   Widget build(BuildContext context) => Center(child: Padding(
     padding: const EdgeInsets.all(32),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
+       Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
       const SizedBox(height: 16),
-      Text(message, style: const TextStyle(color: _textLo, fontSize: 13), textAlign: TextAlign.center),
+      Text(message, style:  TextStyle(color: _textLo, fontSize: 13), textAlign: TextAlign.center),
       const SizedBox(height: 20),
       ElevatedButton.icon(
         style: ElevatedButton.styleFrom(backgroundColor: _blue),
@@ -741,8 +800,8 @@ class _PlaceholderTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(child: Column(
       mainAxisSize: MainAxisSize.min, children: [
-    const Icon(Icons.construction_rounded, color: _textLo, size: 48),
+     Icon(Icons.construction_rounded, color: _textLo, size: 48),
     const SizedBox(height: 12),
-    Text('$title screen coming soon', style: const TextStyle(color: _textLo, fontSize: 16)),
+    Text('$title screen coming soon', style:  TextStyle(color: _textLo, fontSize: 16)),
   ]));
 }

@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+
+// ── Brand colors (same for both modes) ──────────────
+class AppColors {
+  static const blue   = Color(0xFF2B4FC7);
+  static const green  = Color(0xFF2E9E3E);
+  static const amber  = Color(0xFFF5C518);
+  static const red    = Color(0xFFD32F2F);
+  static const teal   = Color(0xFF00897B);
+  static const purple = Color(0xFF9C27B0);
+  static const orange  = Color(0xFFFF5722);
+  static const cyan = Color(0xFF00BCD4);
+  static const orange1  = Color(0xFFFF5722);
+
+  // Light
+  static const lightBg      = Color(0xFFFFFFFF);
+  static const lightSurface = Color(0xFFF5F5F5);
+  static const lightBorder  = Color(0x22000000);
+  static const lightTextHi  = Color(0xFF1A1A2E);
+  static const lightTextLo  = Color(0xFF666666);
+
+  // Dark
+  static const darkBg      = Color(0xFF0F1117);
+  static const darkSurface = Color(0xFF1A1D27);
+  static const darkBorder  = Color(0x12FFFFFF);
+  static const darkTextHi  = Colors.white;
+  static const darkTextLo  = Color(0x99FFFFFF);
+}
+
+// ── Theme helper ─────────────────────────────────────
+class AppTheme {
+  final bool isDark;
+  AppTheme(this.isDark);
+
+  Color get bg      => isDark ? AppColors.darkBg      : AppColors.lightBg;
+  Color get surface => isDark ? AppColors.darkSurface  : AppColors.lightSurface;
+  Color get border  => isDark ? AppColors.darkBorder   : AppColors.lightBorder;
+  Color get textHi  => isDark ? AppColors.darkTextHi   : AppColors.lightTextHi;
+  Color get textLo  => isDark ? AppColors.darkTextLo   : AppColors.lightTextLo;
+  Color get blue    => AppColors.blue;
+  Color get green   => AppColors.green;
+  Color get amber   => AppColors.amber;
+  Color get red     => AppColors.red;
+  Color get teal    => AppColors.teal;
+  Color get purple  => AppColors.purple;
+  Color get orange  => AppColors.orange;
+  Color get cyan    => AppColors.cyan;
+}
+
+// ── Global notifier — import this everywhere ─────────
+class ThemeNotifier extends ValueNotifier<bool> {
+  ThemeNotifier() : super(false); // false = light mode
+
+  bool get isDark => value;
+  void toggle()   => value = !value;
+  AppTheme get theme => AppTheme(isDark);
+}
+
+// Single global instance
+final themeNotifier = ThemeNotifier();

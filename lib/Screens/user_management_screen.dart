@@ -2,27 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:io';
 import '../db/DBResult.dart';
+import '../Utils/app_theme.dart';
 
-// ── Palette ───────────────────────────────────────────────────────────────
-const _bg      = Color(0xFF0F1117);
-const _surface = Color(0xFF1A1D27);
-const _border  = Color(0x12FFFFFF);
-const _blue    = Color(0xFF1A73E8);
-const _green   = Color(0xFF34A853);
-const _amber   = Color(0xFFFBBC05);
-const _red     = Color(0xFFEA4335);
-const _purple  = Color(0xFF9C27B0);
-const _textHi  = Colors.white;
-const _textLo  = Color(0x99FFFFFF);
-
-// Role colour by name ─────────────────────────────────────────────────────
+// ── Role colour by name ───────────────────────────────────────────────────
 Color _roleColor(String roleName) {
   final n = roleName.toLowerCase();
-  if (n.contains('super'))   return _red;
-  if (n.contains('admin'))   return const Color(0xFFEA4335);
-  if (n.contains('manager')) return _amber;
-  if (n.contains('cashier')) return _green;
-  return _blue;
+  if (n.contains('super'))   return AppColors.red;
+  if (n.contains('admin'))   return AppColors.red;
+  if (n.contains('manager')) return AppColors.amber;
+  if (n.contains('cashier')) return AppColors.green;
+  return AppColors.blue;
 }
 
 String _initials(String name) {
@@ -41,16 +30,16 @@ class UserManagementScreen extends StatefulWidget {
 }
 
 class _UserManagementScreenState extends State<UserManagementScreen> {
-  bool   _loading = true;
+  bool    _loading = true;
   String? _error;
 
   List<Map<String, dynamic>> _users   = [];
   List<Map<String, dynamic>> _roles   = [];
   List<Map<String, dynamic>> _modules = [];
-  List<Map<String, dynamic>> _stores = [];
+  List<Map<String, dynamic>> _stores  = [];
 
   String _searchQuery = '';
-  String _roleFilter  = 'all'; // 'all' or role_name
+  String _roleFilter  = 'all';
 
   bool get _isWindows {
     try { return !kIsWeb && Platform.isWindows; } catch (_) { return false; }
@@ -71,8 +60,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         _users   = _toList(result.data?['users']);
         _roles   = _toList(result.data?['roles']);
         _modules = _toList(result.data?['modules']);
-        _stores = _toList(result.data?['stores']);
-
+        _stores  = _toList(result.data?['stores']);
       } else {
         _error = result.message;
       }
@@ -82,11 +70,10 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   List<Map<String, dynamic>> _toList(dynamic v) =>
       (v as List?)?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ?? [];
 
-  // ── Filtered list ─────────────────────────────────────────────────────────
   List<Map<String, dynamic>> get _filtered => _users.where((u) {
-    final rn          = (u['role_name'] as String? ?? '').toLowerCase();
-    final matchRole   = _roleFilter == 'all' || rn == _roleFilter.toLowerCase();
-    final q           = _searchQuery.toLowerCase();
+    final rn        = (u['role_name'] as String? ?? '').toLowerCase();
+    final matchRole = _roleFilter == 'all' || rn == _roleFilter.toLowerCase();
+    final q         = _searchQuery.toLowerCase();
     final matchSearch = q.isEmpty ||
         (u['full_name'] as String? ?? '').toLowerCase().contains(q) ||
         (u['username']  as String? ?? '').toLowerCase().contains(q) ||
@@ -94,7 +81,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     return matchRole && matchSearch;
   }).toList();
 
-  // ── Toggle active ─────────────────────────────────────────────────────────
   Future<void> _toggleActive(Map<String, dynamic> user) async {
     final id       = user['user_id'] as int;
     final newState = !(user['is_active'] as bool? ?? true);
@@ -110,14 +96,14 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     }
   }
 
-  // ── Delete ────────────────────────────────────────────────────────────────
-  Future<void> _confirmDelete(Map<String, dynamic> user) async {
+  Future<void> _confirmDelete(Map<String, dynamic> user, AppTheme t) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => _ConfirmDialog(
         title: 'Delete User',
         message: 'Remove "${user['full_name']}" permanently? This cannot be undone.',
-        confirmLabel: 'Delete', confirmColor: _red,
+        confirmLabel: 'Delete',
+        confirmColor: t.red,
       ),
     );
     if (ok != true || !mounted) return;
@@ -132,16 +118,15 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     }
   }
 
-  // ── Create / Edit ─────────────────────────────────────────────────────────
   Future<void> _openForm({Map<String, dynamic>? existing}) async {
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _UserFormDialog(
-        existing: existing,
-        roles: _roles,
-        modules: _modules,
-        stores: _stores,
+        existing:      existing,
+        roles:         _roles,
+        modules:       _modules,
+        stores:        _stores,
         currentUserId: _currentUserId,
       ),
     );
@@ -150,9 +135,10 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   void _snack(String msg, {bool error = false}) {
     if (!mounted) return;
+    final t = themeNotifier.theme;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
-      backgroundColor: error ? _red : _green,
+      backgroundColor: error ? t.red : t.green,
       behavior: SnackBarBehavior.floating,
     ));
   }
@@ -160,45 +146,58 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator(color: _blue));
-    if (_error   != null) return _ErrorView(message: _error!, onRetry: _loadUsers);
+    return ValueListenableBuilder<bool>(
+      valueListenable: themeNotifier,
+      builder: (_, __, ___) {
+        final t = themeNotifier.theme;
 
-    return Scaffold(
-      backgroundColor: _bg,
-      body: RefreshIndicator(
-        color: _blue, backgroundColor: _surface, onRefresh: _loadUsers,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(child: _buildHeader()),
-            SliverToBoxAdapter(child: _buildFilters()),
-            SliverToBoxAdapter(child: _buildStats()),
-            const SliverToBoxAdapter(child: SizedBox(height: 8)),
-            _isWindows ? _buildTable() : _buildCards(),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
-          ],
-        ),
-      ),
+        if (_loading) return Center(child: CircularProgressIndicator(color: t.blue));
+        if (_error != null) return _ErrorView(message: _error!, onRetry: _loadUsers);
+
+        return Scaffold(
+          backgroundColor: t.bg,
+          body: RefreshIndicator(
+            color: t.blue, backgroundColor: t.surface, onRefresh: _loadUsers,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(child: _buildHeader(t)),
+                SliverToBoxAdapter(child: _buildFilters(t)),
+                SliverToBoxAdapter(child: _buildStats(t)),
+                const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                _isWindows ? _buildTable(t) : _buildCards(t),
+                const SliverToBoxAdapter(child: SizedBox(height: 32)),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildHeader() => Padding(
+  // ── Header ────────────────────────────────────────────────────────────────
+  Widget _buildHeader(AppTheme t) => Padding(
     padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
     child: Row(children: [
-      const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('User Management',
-            style: TextStyle(color: _textHi, fontSize: 24, fontWeight: FontWeight.w700)),
-        SizedBox(height: 2),
+            style: TextStyle(color: t.textHi, fontSize: 24, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 2),
         Text('Create, assign roles & manage accounts',
-            style: TextStyle(color: _textLo, fontSize: 12)),
+            style: TextStyle(color: t.textLo, fontSize: 12)),
       ]),
       const Spacer(),
-      IconButton(tooltip: 'Refresh',
-          icon: const Icon(Icons.refresh_rounded, color: _textLo), onPressed: _loadUsers),
+      IconButton(
+        tooltip: 'Refresh',
+        icon: Icon(Icons.refresh_rounded, color: t.textLo),
+        onPressed: _loadUsers,
+      ),
       const SizedBox(width: 8),
       FilledButton.icon(
-        style: FilledButton.styleFrom(backgroundColor: _blue,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+        style: FilledButton.styleFrom(
+          backgroundColor: t.blue,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
         onPressed: () => _openForm(),
         icon: const Icon(Icons.person_add_rounded, size: 18),
         label: const Text('New User'),
@@ -206,72 +205,83 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     ]),
   );
 
-  Widget _buildFilters() => Padding(
+  // ── Filters ───────────────────────────────────────────────────────────────
+  Widget _buildFilters(AppTheme t) => Padding(
     padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
     child: _isWindows
         ? Row(children: [
-      Expanded(child: _SearchBar(onChanged: (v) => setState(() => _searchQuery = v))),
+      Expanded(child: _SearchBar(t: t, onChanged: (v) => setState(() => _searchQuery = v))),
       const SizedBox(width: 12),
-      _RoleChips(roles: _roles, selected: _roleFilter,
+      _RoleChips(t: t, roles: _roles, selected: _roleFilter,
           onChanged: (r) => setState(() => _roleFilter = r)),
     ])
         : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _SearchBar(onChanged: (v) => setState(() => _searchQuery = v)),
+      _SearchBar(t: t, onChanged: (v) => setState(() => _searchQuery = v)),
       const SizedBox(height: 10),
-      _RoleChips(roles: _roles, selected: _roleFilter,
+      _RoleChips(t: t, roles: _roles, selected: _roleFilter,
           onChanged: (r) => setState(() => _roleFilter = r)),
     ]),
   );
 
-  Widget _buildStats() {
-    final total    = _users.length;
-    final active   = _users.where((u) => u['is_active'] == true).length;
-    final byRole   = <String, int>{};
+  // ── Stats ─────────────────────────────────────────────────────────────────
+  Widget _buildStats(AppTheme t) {
+    final total  = _users.length;
+    final active = _users.where((u) => u['is_active'] == true).length;
+    final byRole = <String, int>{};
     for (final u in _users) {
       final rn = u['role_name'] as String? ?? 'Unknown';
       byRole[rn] = (byRole[rn] ?? 0) + 1;
     }
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Wrap(spacing: 10, runSpacing: 10, children: [
-        _MiniStat(label: 'Total',  value: '$total',  color: _blue),
-        _MiniStat(label: 'Active', value: '$active', color: _green),
+        _MiniStat(t: t, label: 'Total',  value: '$total',  color: t.blue),
+        _MiniStat(t: t, label: 'Active', value: '$active', color: t.green),
         ...byRole.entries.map((e) =>
-            _MiniStat(label: e.key, value: '${e.value}', color: _roleColor(e.key))),
+            _MiniStat(t: t, label: e.key, value: '${e.value}', color: _roleColor(e.key))),
       ]),
     );
   }
 
   // ── Desktop table ─────────────────────────────────────────────────────────
-  Widget _buildTable() => SliverToBoxAdapter(
+  Widget _buildTable(AppTheme t) => SliverToBoxAdapter(
     child: Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Container(
-        decoration: BoxDecoration(color: _surface,
-            borderRadius: BorderRadius.circular(14), border: Border.all(color: _border)),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: t.border),
+        ),
         child: Column(children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: _border))),
-            child: const Row(children: [
-              Expanded(flex: 3, child: _TH('User')),
-              Expanded(flex: 2, child: _TH('Email')),
-              Expanded(flex: 2, child: _TH('Role')),
-              Expanded(flex: 2, child: _TH('Permissions')),
-              Expanded(flex: 1, child: _TH('Status')),
-              SizedBox(width: 90, child: _TH('Actions')),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: t.border)),
+            ),
+            child: Row(children: [
+              Expanded(flex: 3, child: _TH(t: t, text: 'User')),
+              Expanded(flex: 2, child: _TH(t: t, text: 'Email')),
+              Expanded(flex: 2, child: _TH(t: t, text: 'Role')),
+              Expanded(flex: 2, child: _TH(t: t, text: 'Permissions')),
+              Expanded(flex: 1, child: _TH(t: t, text: 'Status')),
+              SizedBox(width: 90, child: _TH(t: t, text: 'Actions')),
             ]),
           ),
           if (_filtered.isEmpty)
-            const Padding(padding: EdgeInsets.all(32),
-                child: Text('No users match your filter', style: TextStyle(color: _textLo)))
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text('No users match your filter',
+                  style: TextStyle(color: t.textLo)),
+            )
           else
             ..._filtered.asMap().entries.map((e) => _TableRow(
-              user: e.value, isLast: e.key == _filtered.length - 1,
+              t: t,
+              user: e.value,
+              isLast: e.key == _filtered.length - 1,
               onEdit:   () => _openForm(existing: e.value),
               onToggle: () => _toggleActive(e.value),
-              onDelete: () => _confirmDelete(e.value),
+              onDelete: () => _confirmDelete(e.value, t),
             )),
         ]),
       ),
@@ -279,20 +289,27 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   );
 
   // ── Mobile cards ──────────────────────────────────────────────────────────
-  Widget _buildCards() {
+  Widget _buildCards(AppTheme t) {
     if (_filtered.isEmpty) {
-      return const SliverToBoxAdapter(child: Center(child: Padding(
-          padding: EdgeInsets.all(32),
-          child: Text('No users match your filter', style: TextStyle(color: _textLo)))));
+      return SliverToBoxAdapter(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Text('No users match your filter',
+                style: TextStyle(color: t.textLo)),
+          ),
+        ),
+      );
     }
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       sliver: SliverList(delegate: SliverChildBuilderDelegate(
             (_, i) => _UserCard(
+          t: t,
           user: _filtered[i],
           onEdit:   () => _openForm(existing: _filtered[i]),
           onToggle: () => _toggleActive(_filtered[i]),
-          onDelete: () => _confirmDelete(_filtered[i]),
+          onDelete: () => _confirmDelete(_filtered[i], t),
         ),
         childCount: _filtered.length,
       )),
@@ -304,11 +321,14 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 // Desktop table row
 // ─────────────────────────────────────────────────────────────────────────────
 class _TableRow extends StatelessWidget {
+  final AppTheme t;
   final Map<String, dynamic> user;
   final bool isLast;
   final VoidCallback onEdit, onToggle, onDelete;
-  const _TableRow({required this.user, required this.isLast,
-    required this.onEdit, required this.onToggle, required this.onDelete});
+  const _TableRow({
+    required this.t, required this.user, required this.isLast,
+    required this.onEdit, required this.onToggle, required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -323,28 +343,31 @@ class _TableRow extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-          border: isLast ? null : const Border(bottom: BorderSide(color: _border))),
+        border: isLast ? null : Border(bottom: BorderSide(color: t.border)),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       child: Row(children: [
         Expanded(flex: 3, child: Row(children: [
           _Avatar(initials: _initials(name), color: _roleColor(roleName)),
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: const TextStyle(color: _textHi, fontSize: 13, fontWeight: FontWeight.w600),
+            Text(name,
+                style: TextStyle(color: t.textHi, fontSize: 13, fontWeight: FontWeight.w600),
                 overflow: TextOverflow.ellipsis),
-            Text('@$username', style: const TextStyle(color: _textLo, fontSize: 11)),
+            Text('@$username', style: TextStyle(color: t.textLo, fontSize: 11)),
           ])),
         ])),
         Expanded(flex: 2, child: Text(email,
-            style: const TextStyle(color: _textLo, fontSize: 12), overflow: TextOverflow.ellipsis)),
+            style: TextStyle(color: t.textLo, fontSize: 12),
+            overflow: TextOverflow.ellipsis)),
         Expanded(flex: 2, child: _RoleBadge(roleName: roleName)),
-        Expanded(flex: 2, child: _PermBadge(granted: perms, total: totalMods)),
+        Expanded(flex: 2, child: _PermBadge(t: t, granted: perms, total: totalMods)),
         Expanded(flex: 1, child: Switch(
-            value: isActive, activeColor: _green, onChanged: (_) => onToggle())),
+            value: isActive, activeColor: t.green, onChanged: (_) => onToggle())),
         SizedBox(width: 90, child: Row(children: [
-          _IconBtn(icon: Icons.edit_rounded,          color: _blue, tooltip: 'Edit',   onTap: onEdit),
+          _IconBtn(icon: Icons.edit_rounded,          color: t.blue, tooltip: 'Edit',   onTap: onEdit),
           const SizedBox(width: 4),
-          _IconBtn(icon: Icons.delete_outline_rounded, color: _red,  tooltip: 'Delete', onTap: onDelete),
+          _IconBtn(icon: Icons.delete_outline_rounded, color: t.red,  tooltip: 'Delete', onTap: onDelete),
         ])),
       ]),
     );
@@ -355,10 +378,13 @@ class _TableRow extends StatelessWidget {
 // Mobile card
 // ─────────────────────────────────────────────────────────────────────────────
 class _UserCard extends StatelessWidget {
+  final AppTheme t;
   final Map<String, dynamic> user;
   final VoidCallback onEdit, onToggle, onDelete;
-  const _UserCard({required this.user, required this.onEdit,
-    required this.onToggle, required this.onDelete});
+  const _UserCard({
+    required this.t, required this.user,
+    required this.onEdit, required this.onToggle, required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -374,35 +400,40 @@ class _UserCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: _border)),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.border),
+      ),
       child: Column(children: [
         Row(children: [
           _Avatar(initials: _initials(name), color: _roleColor(roleName)),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: const TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
-            Text('@$username', style: const TextStyle(color: _textLo, fontSize: 12)),
+            Text(name,
+                style: TextStyle(color: t.textHi, fontSize: 14, fontWeight: FontWeight.w600)),
+            Text('@$username', style: TextStyle(color: t.textLo, fontSize: 12)),
             if (email.isNotEmpty)
-              Text(email, style: const TextStyle(color: _textLo, fontSize: 11)),
+              Text(email, style: TextStyle(color: t.textLo, fontSize: 11)),
           ])),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             _RoleBadge(roleName: roleName),
             const SizedBox(height: 6),
-            _PermBadge(granted: perms, total: total),
+            _PermBadge(t: t, granted: perms, total: total),
           ]),
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          Icon(Icons.circle, size: 8, color: isActive ? _green : _red),
+          Icon(Icons.circle, size: 8, color: isActive ? t.green : t.red),
           const SizedBox(width: 6),
           Text(isActive ? 'Active' : 'Inactive',
-              style: TextStyle(color: isActive ? _green : _red,
+              style: TextStyle(
+                  color: isActive ? t.green : t.red,
                   fontSize: 12, fontWeight: FontWeight.w600)),
           const Spacer(),
-          Switch(value: isActive, activeColor: _green, onChanged: (_) => onToggle()),
-          _IconBtn(icon: Icons.edit_rounded,           color: _blue, tooltip: 'Edit',   onTap: onEdit),
-          _IconBtn(icon: Icons.delete_outline_rounded,  color: _red,  tooltip: 'Delete', onTap: onDelete),
+          Switch(value: isActive, activeColor: t.green, onChanged: (_) => onToggle()),
+          _IconBtn(icon: Icons.edit_rounded,           color: t.blue, tooltip: 'Edit',   onTap: onEdit),
+          _IconBtn(icon: Icons.delete_outline_rounded,  color: t.red,  tooltip: 'Delete', onTap: onDelete),
         ]),
       ]),
     );
@@ -414,12 +445,13 @@ class _UserCard extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _UserFormDialog extends StatefulWidget {
   final Map<String, dynamic>? existing;
-  final List<Map<String, dynamic>> roles;
-  final List<Map<String, dynamic>> modules;
-  final List<Map<String, dynamic>> stores;
+  final List<Map<String, dynamic>> roles, modules, stores;
   final int currentUserId;
-  const _UserFormDialog({this.existing, required this.roles,
-    required this.modules, required this.stores, required this.currentUserId});
+  const _UserFormDialog({
+    this.existing,
+    required this.roles, required this.modules,
+    required this.stores, required this.currentUserId,
+  });
 
   @override
   State<_UserFormDialog> createState() => _UserFormDialogState();
@@ -429,13 +461,12 @@ class _UserFormDialogState extends State<_UserFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _username, _password, _fullName, _email;
 
-  int?   _selectedRoleId;
-  // moduleId → can_access
-  Map<int, bool> _perms = {};
-  bool   _saving      = false;
-  String? _errorMsg;
-  bool   _obscurePass = true;
-  int? _selectedStoreId;
+  int?           _selectedRoleId;
+  Map<int, bool> _perms         = {};
+  bool           _saving        = false;
+  String?        _errorMsg;
+  bool           _obscurePass   = true;
+  int?           _selectedStoreId;
 
   bool get _isEdit => widget.existing != null;
 
@@ -443,15 +474,13 @@ class _UserFormDialogState extends State<_UserFormDialog> {
   void initState() {
     super.initState();
     final e = widget.existing;
-    _username = TextEditingController(text: e?['username'] ?? '');
+    _username = TextEditingController(text: e?['username']  ?? '');
     _password = TextEditingController();
     _fullName = TextEditingController(text: e?['full_name'] ?? '');
-    _email    = TextEditingController(text: e?['email']    ?? '');
-    _selectedRoleId = e?['role_id'] as int?;
+    _email    = TextEditingController(text: e?['email']     ?? '');
+    _selectedRoleId  = e?['role_id']  as int?;
     _selectedStoreId = e?['store_id'] as int?;
 
-
-    // Pre-fill permissions from existing user
     if (e != null) {
       final rawPerms = e['permissions'] as List? ?? [];
       for (final p in rawPerms) {
@@ -459,7 +488,6 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         _perms[map['module_id'] as int] = map['can_access'] as bool? ?? false;
       }
     } else {
-      // Default: all false
       for (final m in widget.modules) {
         _perms[m['module_id'] as int] = false;
       }
@@ -492,7 +520,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         fullName:    _fullName.text.trim(),
         email:       _email.text.trim(),
         roleId:      _selectedRoleId,
-        storeId: _selectedStoreId,
+        storeId:     _selectedStoreId,
         permissions: permsList,
         performedBy: widget.currentUserId,
       );
@@ -502,7 +530,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         password:    _password.text,
         fullName:    _fullName.text.trim(),
         email:       _email.text.trim(),
-        storeId: _selectedStoreId,
+        storeId:     _selectedStoreId,
         roleId:      _selectedRoleId!,
         permissions: permsList,
         performedBy: widget.currentUserId,
@@ -520,11 +548,12 @@ class _UserFormDialogState extends State<_UserFormDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final t  = themeNotifier.theme;
     final sw = MediaQuery.of(context).size.width;
     final dw = sw > 700 ? 580.0 : sw * 0.95;
 
     return Dialog(
-      backgroundColor: _surface,
+      backgroundColor: t.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: SizedBox(
         width: dw,
@@ -533,65 +562,71 @@ class _UserFormDialogState extends State<_UserFormDialog> {
           child: Form(
             key: _formKey,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              // Header
+              // ── Header ────────────────────────────────────────────────────
               Row(children: [
                 Container(
                   padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: _blue.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: _blue.withOpacity(0.3))),
-                  child: Icon(_isEdit ? Icons.edit_rounded : Icons.person_add_rounded,
-                      color: _blue, size: 18),
+                  decoration: BoxDecoration(
+                    color: t.blue.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: t.blue.withOpacity(0.3)),
+                  ),
+                  child: Icon(
+                    _isEdit ? Icons.edit_rounded : Icons.person_add_rounded,
+                    color: t.blue, size: 18,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Text(_isEdit ? 'Edit User' : 'Create User',
-                    style: const TextStyle(color: _textHi, fontSize: 18, fontWeight: FontWeight.w700)),
+                    style: TextStyle(color: t.textHi, fontSize: 18, fontWeight: FontWeight.w700)),
                 const Spacer(),
-                IconButton(icon: const Icon(Icons.close_rounded, color: _textLo, size: 20),
-                    onPressed: () => Navigator.of(context).pop(false)),
+                IconButton(
+                  icon: Icon(Icons.close_rounded, color: t.textLo, size: 20),
+                  onPressed: () => Navigator.of(context).pop(false),
+                ),
               ]),
               const SizedBox(height: 24),
 
-              // Full name + email
+              // ── Full name + email ─────────────────────────────────────────
               sw > 700
                   ? Row(children: [
-                Expanded(child: _field(_fullName, 'Full Name', Icons.badge_rounded,
+                Expanded(child: _field(t, _fullName, 'Full Name', Icons.badge_rounded,
                     validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null)),
                 const SizedBox(width: 12),
-                Expanded(child: _field(_email, 'Email', Icons.email_outlined)),
+                Expanded(child: _field(t, _email, 'Email', Icons.email_outlined)),
               ])
                   : Column(children: [
-                _field(_fullName, 'Full Name', Icons.badge_rounded,
+                _field(t, _fullName, 'Full Name', Icons.badge_rounded,
                     validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null),
                 const SizedBox(height: 12),
-                _field(_email, 'Email', Icons.email_outlined),
+                _field(t, _email, 'Email', Icons.email_outlined),
               ]),
               const SizedBox(height: 12),
 
-              // Username + password (create only)
+              // ── Username + password (create only) ─────────────────────────
               if (!_isEdit) ...[
                 sw > 700
                     ? Row(children: [
-                  Expanded(child: _field(_username, 'Username', Icons.person_outline_rounded,
+                  Expanded(child: _field(t, _username, 'Username', Icons.person_outline_rounded,
                       validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null)),
                   const SizedBox(width: 12),
-                  Expanded(child: _field(_password, 'Password', Icons.lock_outline_rounded,
+                  Expanded(child: _field(t, _password, 'Password', Icons.lock_outline_rounded,
                       obscure: true,
                       validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null)),
                 ])
                     : Column(children: [
-                  _field(_username, 'Username', Icons.person_outline_rounded,
+                  _field(t, _username, 'Username', Icons.person_outline_rounded,
                       validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required' : null),
                   const SizedBox(height: 12),
-                  _field(_password, 'Password', Icons.lock_outline_rounded,
+                  _field(t, _password, 'Password', Icons.lock_outline_rounded,
                       obscure: true,
                       validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null),
                 ]),
                 const SizedBox(height: 12),
               ],
 
-              // Role selector — real roles from DB
-              const _Label('Role'),
+              // ── Role selector ─────────────────────────────────────────────
+              _Label(t: t, text: 'Role'),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8, runSpacing: 8,
@@ -605,40 +640,37 @@ class _UserFormDialogState extends State<_UserFormDialog> {
                     selected: selected,
                     selectedColor: color.withOpacity(0.2),
                     labelStyle: TextStyle(
-                        color: selected ? color : _textLo,
+                        color: selected ? color : t.textLo,
                         fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                         fontSize: 13),
-                    backgroundColor: _bg,
-                    side: BorderSide(color: selected ? color.withOpacity(0.5) : _border),
+                    backgroundColor: t.bg,
+                    side: BorderSide(color: selected ? color.withOpacity(0.5) : t.border),
                     onSelected: (_) => setState(() => _selectedRoleId = id),
                   );
                 }).toList(),
               ),
               const SizedBox(height: 20),
 
-              // ADD after the role Wrap and its SizedBox:
-              const SizedBox(height: 20),
-              const _Label('Assigned Store'),
+              // ── Assigned store ────────────────────────────────────────────
+              _Label(t: t, text: 'Assigned Store'),
               const SizedBox(height: 8),
               if (widget.stores.isEmpty)
-                const Text('No stores available',
-                    style: TextStyle(color: _textLo, fontSize: 12))
+                Text('No stores available', style: TextStyle(color: t.textLo, fontSize: 12))
               else
                 Wrap(
                   spacing: 8, runSpacing: 8,
                   children: [
-                    // None option
                     ChoiceChip(
                       label: const Text('None'),
                       selected: _selectedStoreId == null,
-                      selectedColor: _blue.withOpacity(0.2),
+                      selectedColor: t.blue.withOpacity(0.2),
                       labelStyle: TextStyle(
-                          color: _selectedStoreId == null ? _blue : _textLo,
+                          color: _selectedStoreId == null ? t.blue : t.textLo,
                           fontWeight: _selectedStoreId == null ? FontWeight.w600 : FontWeight.normal,
                           fontSize: 13),
-                      backgroundColor: _bg,
+                      backgroundColor: t.bg,
                       side: BorderSide(
-                          color: _selectedStoreId == null ? _blue.withOpacity(0.5) : _border),
+                          color: _selectedStoreId == null ? t.blue.withOpacity(0.5) : t.border),
                       onSelected: (_) => setState(() => _selectedStoreId = null),
                     ),
                     ...widget.stores.map((s) {
@@ -652,29 +684,30 @@ class _UserFormDialogState extends State<_UserFormDialog> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(name, style: TextStyle(
-                                color: selected ? _green : _textHi,
+                                color: selected ? t.green : t.textHi,
                                 fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                                 fontSize: 13)),
                             if (address.isNotEmpty)
-                              Text(address, style: const TextStyle(
-                                  color: _textLo, fontSize: 10)),
+                              Text(address, style: TextStyle(color: t.textLo, fontSize: 10)),
                           ],
                         ),
                         selected: selected,
-                        selectedColor: _green.withOpacity(0.15),
-                        backgroundColor: _bg,
+                        selectedColor: t.green.withOpacity(0.15),
+                        backgroundColor: t.bg,
                         side: BorderSide(
-                            color: selected ? _green.withOpacity(0.5) : _border),
+                            color: selected ? t.green.withOpacity(0.5) : t.border),
                         onSelected: (_) => setState(() => _selectedStoreId = id),
                       );
                     }),
                   ],
                 ),
-              // Module permissions — real modules from DB
-              const _Label('Module Permissions'),
+              const SizedBox(height: 20),
+
+              // ── Module permissions ────────────────────────────────────────
+              _Label(t: t, text: 'Module Permissions'),
               const SizedBox(height: 4),
-              const Text('Tap to toggle access per module',
-                  style: TextStyle(color: _textLo, fontSize: 11)),
+              Text('Tap to toggle access per module',
+                  style: TextStyle(color: t.textLo, fontSize: 11)),
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8, runSpacing: 8,
@@ -688,16 +721,19 @@ class _UserFormDialogState extends State<_UserFormDialog> {
                       duration: const Duration(milliseconds: 150),
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: on ? _blue.withOpacity(0.12) : _bg,
+                        color: on ? t.blue.withOpacity(0.12) : t.bg,
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: on ? _blue.withOpacity(0.5) : _border),
+                        border: Border.all(color: on ? t.blue.withOpacity(0.5) : t.border),
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                            size: 13, color: on ? _blue : _textLo),
+                        Icon(
+                          on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          size: 13, color: on ? t.blue : t.textLo,
+                        ),
                         const SizedBox(width: 5),
                         Text(name, style: TextStyle(
-                            color: on ? _blue : _textLo, fontSize: 12,
+                            color: on ? t.blue : t.textLo,
+                            fontSize: 12,
                             fontWeight: on ? FontWeight.w600 : FontWeight.normal)),
                       ]),
                     ),
@@ -705,34 +741,38 @@ class _UserFormDialogState extends State<_UserFormDialog> {
                 }).toList(),
               ),
 
-              // Error
+              // ── Error ─────────────────────────────────────────────────────
               if (_errorMsg != null) ...[
                 const SizedBox(height: 16),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(color: _red.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: _red.withOpacity(0.3))),
+                  decoration: BoxDecoration(
+                    color: t.red.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: t.red.withOpacity(0.3)),
+                  ),
                   child: Row(children: [
-                    const Icon(Icons.error_outline, color: _red, size: 15),
+                    Icon(Icons.error_outline, color: t.red, size: 15),
                     const SizedBox(width: 8),
                     Expanded(child: Text(_errorMsg!,
-                        style: const TextStyle(color: _red, fontSize: 12))),
+                        style: TextStyle(color: t.red, fontSize: 12))),
                   ]),
                 ),
               ],
-
               const SizedBox(height: 24),
 
-              // Action buttons
+              // ── Action buttons ────────────────────────────────────────────
               Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                 TextButton(
-                    onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-                    child: const Text('Cancel', style: TextStyle(color: _textLo))),
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+                  child: Text('Cancel', style: TextStyle(color: t.textLo)),
+                ),
                 const SizedBox(width: 10),
                 FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: _blue,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: t.blue,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
                   onPressed: _saving ? null : _submit,
                   child: _saving
                       ? const SizedBox(width: 18, height: 18,
@@ -747,40 +787,47 @@ class _UserFormDialogState extends State<_UserFormDialog> {
     );
   }
 
-  Widget _field(TextEditingController ctrl, String label, IconData icon,
-      {bool obscure = false, String? Function(String?)? validator}) =>
+  Widget _field(
+      AppTheme t,
+      TextEditingController ctrl,
+      String label,
+      IconData icon, {
+        bool obscure = false,
+        String? Function(String?)? validator,
+      }) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _Label(label),
+        _Label(t: t, text: label),
         const SizedBox(height: 6),
         TextFormField(
-          controller: ctrl,
+          controller:  ctrl,
           obscureText: obscure && _obscurePass,
-          validator: validator,
-          style: const TextStyle(color: _textHi, fontSize: 14),
+          validator:   validator,
+          style: TextStyle(color: t.textHi, fontSize: 14),
           decoration: InputDecoration(
-            prefixIcon: Icon(icon, color: Colors.white38, size: 18),
+            prefixIcon: Icon(icon, color: t.textLo, size: 18),
             suffixIcon: obscure
                 ? IconButton(
-                icon: Icon(_obscurePass
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                    color: Colors.white30, size: 18),
-                onPressed: () => setState(() => _obscurePass = !_obscurePass))
+              icon: Icon(
+                _obscurePass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                color: t.textLo, size: 18,
+              ),
+              onPressed: () => setState(() => _obscurePass = !_obscurePass),
+            )
                 : null,
-            filled: true, fillColor: _bg,
+            filled: true, fillColor: t.bg,
             border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: _border)),
+                borderSide: BorderSide(color: t.border)),
             enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: _border)),
+                borderSide: BorderSide(color: t.border)),
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: _blue, width: 1.5)),
+                borderSide: BorderSide(color: t.blue, width: 1.5)),
             errorBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: _red)),
-            errorStyle: const TextStyle(color: _red, fontSize: 11),
+                borderSide: BorderSide(color: t.red)),
+            errorStyle: TextStyle(color: t.red, fontSize: 11),
             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           ),
         ),
@@ -790,13 +837,16 @@ class _UserFormDialogState extends State<_UserFormDialog> {
 // ─────────────────────────────────────────────────────────────────────────────
 // Reusable small widgets
 // ─────────────────────────────────────────────────────────────────────────────
+
 class _Avatar extends StatelessWidget {
-  final String initials; final Color color;
+  final String initials;
+  final Color color;
   const _Avatar({required this.initials, required this.color});
   @override
   Widget build(BuildContext context) => CircleAvatar(
     radius: 18, backgroundColor: color.withOpacity(0.15),
-    child: Text(initials, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold)),
+    child: Text(initials,
+        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.bold)),
   );
 }
 
@@ -808,59 +858,73 @@ class _RoleBadge extends StatelessWidget {
     final color = _roleColor(roleName);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: color.withOpacity(0.12),
-          borderRadius: BorderRadius.circular(6), border: Border.all(color: color.withOpacity(0.35))),
-      child: Text(roleName, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.35)),
+      ),
+      child: Text(roleName,
+          style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
     );
   }
 }
 
 class _PermBadge extends StatelessWidget {
+  final AppTheme t;
   final int granted, total;
-  const _PermBadge({required this.granted, required this.total});
+  const _PermBadge({required this.t, required this.granted, required this.total});
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(color: _purple.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(6), border: Border.all(color: _purple.withOpacity(0.3))),
+    decoration: BoxDecoration(
+      color: t.purple.withOpacity(0.1),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: t.purple.withOpacity(0.3)),
+    ),
     child: Text('$granted / $total modules',
-        style: const TextStyle(color: _purple, fontSize: 11, fontWeight: FontWeight.w500)),
+        style: TextStyle(color: t.purple, fontSize: 11, fontWeight: FontWeight.w500)),
   );
 }
 
 class _MiniStat extends StatelessWidget {
-  final String label, value; final Color color;
-  const _MiniStat({required this.label, required this.value, required this.color});
+  final AppTheme t;
+  final String label, value;
+  final Color color;
+  const _MiniStat({required this.t, required this.label, required this.value, required this.color});
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-    decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _border)),
+    decoration: BoxDecoration(
+      color: t.surface,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: t.border),
+    ),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       Text(value, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w700)),
       const SizedBox(width: 6),
-      Text(label, style: const TextStyle(color: _textLo, fontSize: 12)),
+      Text(label, style: TextStyle(color: t.textLo, fontSize: 12)),
     ]),
   );
 }
 
 class _SearchBar extends StatelessWidget {
+  final AppTheme t;
   final ValueChanged<String> onChanged;
-  const _SearchBar({required this.onChanged});
+  const _SearchBar({required this.t, required this.onChanged});
   @override
   Widget build(BuildContext context) => TextField(
-    style: const TextStyle(color: _textHi, fontSize: 14),
+    style: TextStyle(color: t.textHi, fontSize: 14),
     decoration: InputDecoration(
       hintText: 'Search name, username or email…',
-      hintStyle: const TextStyle(color: _textLo, fontSize: 13),
-      prefixIcon: const Icon(Icons.search_rounded, color: _textLo, size: 20),
-      filled: true, fillColor: _surface,
+      hintStyle: TextStyle(color: t.textLo, fontSize: 13),
+      prefixIcon: Icon(Icons.search_rounded, color: t.textLo, size: 20),
+      filled: true, fillColor: t.surface,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _border)),
+          borderSide: BorderSide(color: t.border)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _border)),
+          borderSide: BorderSide(color: t.border)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: _blue, width: 1.5)),
+          borderSide: BorderSide(color: t.blue, width: 1.5)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     ),
     onChanged: onChanged,
@@ -868,22 +932,25 @@ class _SearchBar extends StatelessWidget {
 }
 
 class _RoleChips extends StatelessWidget {
+  final AppTheme t;
   final List<Map<String, dynamic>> roles;
   final String selected;
   final ValueChanged<String> onChanged;
-  const _RoleChips({required this.roles, required this.selected, required this.onChanged});
+  const _RoleChips({required this.t, required this.roles,
+    required this.selected, required this.onChanged});
 
   @override
   Widget build(BuildContext context) => Wrap(spacing: 6, runSpacing: 6, children: [
     FilterChip(
       label: const Text('All'),
       selected: selected == 'all',
-      selectedColor: _blue.withOpacity(0.2),
+      selectedColor: t.blue.withOpacity(0.2),
       labelStyle: TextStyle(
-          color: selected == 'all' ? _blue : _textLo, fontSize: 12,
+          color: selected == 'all' ? t.blue : t.textLo,
+          fontSize: 12,
           fontWeight: selected == 'all' ? FontWeight.w600 : FontWeight.normal),
-      backgroundColor: _surface,
-      side: BorderSide(color: selected == 'all' ? _blue.withOpacity(0.5) : _border),
+      backgroundColor: t.surface,
+      side: BorderSide(color: selected == 'all' ? t.blue.withOpacity(0.5) : t.border),
       onSelected: (_) => onChanged('all'),
     ),
     ...roles.map((r) {
@@ -895,10 +962,10 @@ class _RoleChips extends StatelessWidget {
         selected: sel,
         selectedColor: col.withOpacity(0.2),
         labelStyle: TextStyle(
-            color: sel ? col : _textLo, fontSize: 12,
+            color: sel ? col : t.textLo, fontSize: 12,
             fontWeight: sel ? FontWeight.w600 : FontWeight.normal),
-        backgroundColor: _surface,
-        side: BorderSide(color: sel ? col.withOpacity(0.5) : _border),
+        backgroundColor: t.surface,
+        side: BorderSide(color: sel ? col.withOpacity(0.5) : t.border),
         onSelected: (_) => onChanged(name),
       );
     }),
@@ -906,73 +973,101 @@ class _RoleChips extends StatelessWidget {
 }
 
 class _TH extends StatelessWidget {
+  final AppTheme t;
   final String text;
-  const _TH(this.text);
+  const _TH({required this.t, required this.text});
   @override
   Widget build(BuildContext context) => Text(text,
-      style: const TextStyle(color: _textLo, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5));
+      style: TextStyle(color: t.textLo, fontSize: 11,
+          fontWeight: FontWeight.w600, letterSpacing: 0.5));
 }
 
 class _Label extends StatelessWidget {
+  final AppTheme t;
   final String text;
-  const _Label(this.text);
+  const _Label({required this.t, required this.text});
   @override
   Widget build(BuildContext context) => Text(text,
-      style: const TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500));
+      style: TextStyle(color: t.textLo, fontSize: 12, fontWeight: FontWeight.w500));
 }
 
 class _IconBtn extends StatelessWidget {
-  final IconData icon; final Color color; final String tooltip; final VoidCallback onTap;
-  const _IconBtn({required this.icon, required this.color, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+  const _IconBtn({required this.icon, required this.color,
+    required this.tooltip, required this.onTap});
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
-    child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(8),
-        child: Padding(padding: const EdgeInsets.all(6),
-            child: Icon(icon, color: color, size: 18))),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Icon(icon, color: color, size: 18),
+      ),
+    ),
   );
 }
 
 class _ConfirmDialog extends StatelessWidget {
-  final String title, message, confirmLabel; final Color confirmColor;
+  final String title, message, confirmLabel;
+  final Color confirmColor;
   const _ConfirmDialog({required this.title, required this.message,
     required this.confirmLabel, required this.confirmColor});
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: _surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    title: Text(title, style: const TextStyle(color: _textHi, fontWeight: FontWeight.w700)),
-    content: Text(message, style: const TextStyle(color: _textLo, fontSize: 13)),
-    actions: [
-      TextButton(onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel', style: TextStyle(color: _textLo))),
-      FilledButton(
-        style: FilledButton.styleFrom(backgroundColor: confirmColor,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-        onPressed: () => Navigator.of(context).pop(true),
-        child: Text(confirmLabel),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final t = themeNotifier.theme;
+    return AlertDialog(
+      backgroundColor: t.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      title: Text(title,
+          style: TextStyle(color: t.textHi, fontWeight: FontWeight.w700)),
+      content: Text(message,
+          style: TextStyle(color: t.textLo, fontSize: 13)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text('Cancel', style: TextStyle(color: t.textLo)),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: confirmColor,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    );
+  }
 }
 
 class _ErrorView extends StatelessWidget {
-  final String message; final VoidCallback onRetry;
+  final String message;
+  final VoidCallback onRetry;
   const _ErrorView({required this.message, required this.onRetry});
   @override
-  Widget build(BuildContext context) => Center(child: Padding(
-    padding: const EdgeInsets.all(32),
-    child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
-      const SizedBox(height: 16),
-      Text(message, style: const TextStyle(color: _textLo, fontSize: 13), textAlign: TextAlign.center),
-      const SizedBox(height: 20),
-      ElevatedButton.icon(
-        style: ElevatedButton.styleFrom(backgroundColor: _blue),
-        onPressed: onRetry,
-        icon: const Icon(Icons.refresh_rounded, size: 16),
-        label: const Text('Retry'),
-      ),
-    ]),
-  ));
+  Widget build(BuildContext context) {
+    final t = themeNotifier.theme;
+    return Center(child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.cloud_off_rounded, color: t.textLo, size: 48),
+        const SizedBox(height: 16),
+        Text(message,
+            style: TextStyle(color: t.textLo, fontSize: 13),
+            textAlign: TextAlign.center),
+        const SizedBox(height: 20),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(backgroundColor: t.blue),
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh_rounded, size: 16),
+          label: const Text('Retry'),
+        ),
+      ]),
+    ));
+  }
 }

@@ -68,13 +68,26 @@ class _LoginScreenState extends State<LoginScreen>
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
 
-    // Call PHP API → XAMPP MySQL
     final result = await DBService.instance.login(
       username: username,
       password: password,
     );
 
     if (result.success) {
+      // ── Admin guard ───────────────────────────────────────
+      final roleId = int.tryParse(result.data?['role_id'].toString() ?? '0') ?? 0;
+      final isAdmin = roleId == 1 || roleId == 2; // Superadmin or Admin
+
+      if (isWindows && !isAdmin) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'Access denied. This application is for administrators only.';
+        });
+        return;
+      }
+      // ─────────────────────────────────────────────────────
+      // ─────────────────────────────────────────────────────
+
       if (mounted) {
         final displayName = result.data?['full_name'] ?? username;
         ScaffoldMessenger.of(context).showSnackBar(
