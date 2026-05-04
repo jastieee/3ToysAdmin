@@ -9,6 +9,8 @@ import 'product_management_screen.dart';
 import 'inventory_screen.dart';
 import 'reports_screen.dart';
 import '../Utils/app_theme.dart';
+import 'refund_management_screen.dart';
+
 // ── Palette ───────────────────────────────────────────────────────────────
 AppTheme get _t     => themeNotifier.theme;
 Color get _bg       => _t.bg;
@@ -51,6 +53,7 @@ const _destinations = [
   (icon: Icons.inventory_2_rounded,  label: 'Products'),
   (icon: Icons.inventory_2_sharp,    label: 'Inventory'),
   (icon: Icons.receipt_long_rounded, label: 'Deliveries'),
+  // (icon: Icons.assignment_return_rounded, label: 'Refunds'),
   (icon: Icons.report_outlined, label: 'Reports'),
   (icon: Icons.people_rounded,       label: 'Users'),
 
@@ -83,6 +86,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     1 => ProductManagementScreen(currentUser: widget.user),
     2 => InventoryScreen(currentUser: widget.user),
     3 => DeliveriesScreen(currentUser: widget.user),
+    // 4 => RefundManagementScreen(currentUser: widget.user),
     4 => ReportsScreen(currentUser: widget.user),
     _ => UserManagementScreen(currentUser: widget.user),
   };
@@ -274,11 +278,11 @@ class _DashboardTabState extends State<_DashboardTab> {
             .toList() ?? [];
 
     final summary        = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
-    final weeklySales    = _asList('weekly_sales');
-    final salesByProduct = _asList('sales_by_product');
-    final recentTrx      = _asList('recent_transactions');
-    final storeLowStock  = _asList('store_low_stock');
-    final warehouseLowStock = _asList('warehouse_low_stock');
+    final weeklySales = _asList('weekly_sales').take(7).toList();
+    final salesByProduct = _asList('sales_by_product').take(5).toList();
+    final recentTrx = _asList('recent_transactions').take(5).toList();
+    final storeLowStock = _asList('store_low_stock').take(5).toList();
+    final warehouseLowStock = _asList('warehouse_low_stock').take(5).toList();
 
     return RefreshIndicator(
       color: _blue, backgroundColor: _surface,
@@ -651,47 +655,6 @@ class _LowStockAlerts extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Quick Actions
-// ─────────────────────────────────────────────────────────────────────────────
-class _QuickActions extends StatelessWidget {
-  const _QuickActions();
-  static  List<({Color color, IconData icon, String label})> _actions = [
-    (label: 'New Order',    icon: Icons.add_shopping_cart_rounded, color: _blue),
-    (label: 'Add Item',     icon: Icons.add_box_rounded,           color: _green),
-    (label: 'View Reports', icon: Icons.bar_chart_rounded,         color: _amber),
-    (label: 'Manage Users', icon: Icons.people_rounded,            color: _red),
-  ];
-
-  @override
-  Widget build(BuildContext context) => _Card(
-    title: 'Quick Actions',
-    child: LayoutBuilder(builder: (ctx, constraints) {
-      final count = constraints.maxWidth > 500 ? 4 : 2;
-      return GridView.count(
-        crossAxisCount: count, shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 2.2,
-        children: _actions.map((a) => GestureDetector(
-          onTap: () {},
-          child: Container(
-            decoration: BoxDecoration(
-              color: a.color.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: a.color.withOpacity(0.25)),
-            ),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(a.icon, color: a.color, size: 18),
-              const SizedBox(width: 8),
-              Text(a.label, style: TextStyle(color: a.color, fontSize: 13, fontWeight: FontWeight.w600)),
-            ]),
-          ),
-        )).toList(),
-      );
-    }),
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Reusable card shell
 // ─────────────────────────────────────────────────────────────────────────────
 class _Card extends StatelessWidget {
@@ -789,19 +752,4 @@ class _ErrorView extends StatelessWidget {
       ),
     ]),
   ));
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Placeholder tabs
-// ─────────────────────────────────────────────────────────────────────────────
-class _PlaceholderTab extends StatelessWidget {
-  final String title;
-  const _PlaceholderTab({required this.title});
-  @override
-  Widget build(BuildContext context) => Center(child: Column(
-      mainAxisSize: MainAxisSize.min, children: [
-     Icon(Icons.construction_rounded, color: _textLo, size: 48),
-    const SizedBox(height: 12),
-    Text('$title screen coming soon', style:  TextStyle(color: _textLo, fontSize: 16)),
-  ]));
 }

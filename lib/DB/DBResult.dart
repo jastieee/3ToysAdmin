@@ -239,15 +239,17 @@ class DBService {
   /// Update an existing product
   Future<DBResult> updateProduct({
     required String productCode,
+    String? newProductCode,
     String? description,
     double? unitPrice,
-    int     performedBy = 0,
+    int performedBy = 0,
   }) =>
       _request('PUT', ENV.PRODUCTS_URL, {
-        'product_code':                            productCode,
+        'product_code': productCode,
+        if (newProductCode != null) 'new_product_code': newProductCode,
         if (description != null) 'item_description': description,
-        if (unitPrice   != null) 'unit_price':       unitPrice,
-        'performed_by':                            performedBy,
+        if (unitPrice != null) 'unit_price': unitPrice,
+        'performed_by': performedBy,
       });
 
   /// Delete a product (server will reject if stock records exist)
@@ -343,6 +345,52 @@ class DBService {
         if (warehouseId != null) 'warehouse_id': warehouseId,
         if (storeId     != null) 'store_id':     storeId,
         'performed_by': performedBy,
+      });
+
+  // REFUND
+
+  Future<DBResult> refundLookup({required String transactionNo}) async {
+    try {
+      final uri = Uri.parse(ENV.REFUND_LOOKUP_URL).replace(
+        queryParameters: {'transaction_no': transactionNo},
+      );
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Refund lookup: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } on http.ClientException catch (e) {
+      return DBResult(success: false, message: 'Cannot reach refund lookup API. (${e.message})');
+    } on FormatException {
+      return DBResult(success: false, message: 'Refund lookup returned invalid data.');
+    } catch (e) {
+      return DBResult(success: false, message: 'Refund lookup error: $e');
+    }
+  }
+
+  Future<DBResult> processRefund({
+    required int transactionId,
+    required int userId,
+    required String reason,
+    required List<Map<String, dynamic>> items,
+  }) =>
+      _post(ENV.REFUND_PROCESS_URL, {
+        'transaction_id': transactionId,
+        'user_id': userId,
+        'reason': reason,
+        'items': items,
       });
 }
 
