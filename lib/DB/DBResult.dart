@@ -262,6 +262,55 @@ class DBService {
         'performed_by': performedBy,
       });
 
+
+
+  /// Fetch product units / UOM for one product.
+  Future<DBResult> fetchProductUnits({
+    required String productCode,
+  }) async {
+    try {
+      final uri = Uri.parse(ENV.PRODUCT_UNITS_URL).replace(queryParameters: {
+        'product_code': productCode,
+      });
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Product units: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } on http.ClientException catch (e) {
+      return DBResult(success: false, message: 'Cannot reach product units API. (${e.message})');
+    } on FormatException {
+      return DBResult(success: false, message: 'Product units returned invalid data.');
+    } catch (e) {
+      return DBResult(success: false, message: 'Product units error: $e');
+    }
+  }
+
+  /// Save all product units / UOM for one product.
+  /// Inventory remains stored as PCS.
+  Future<DBResult> saveProductUnits({
+    required String productCode,
+    required List<Map<String, dynamic>> units,
+    int performedBy = 0,
+  }) =>
+      _post(ENV.PRODUCT_UNITS_URL, {
+        'product_code': productCode,
+        'units': units,
+        'performed_by': performedBy,
+      });
+
   // ── INVENTORY ──────────────────────────────────────────────────────────────
 
   /// Fetch warehouse + store inventory in one call

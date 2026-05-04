@@ -45,6 +45,21 @@ class AppTheme {
   Color get purple  => AppColors.purple;
   Color get orange  => AppColors.orange;
   Color get cyan    => AppColors.cyan;
+
+  Color get rowAlt => isDark
+      ? const Color(0x14FFFFFF)
+      : const Color(0xFFF9FAFB);
+
+  Color get softBg => isDark
+      ? const Color(0xFF151821)
+      : const Color(0xFFF9FAFB);
+
+  Color get cardTint => isDark
+      ? const Color(0xFF1F2330)
+      : const Color(0xFFFFFFFF);
+
+  double get selectedOpacity => isDark ? 0.16 : 0.08;
+  double get tintOpacity => isDark ? 0.14 : 0.08;
 }
 
 // ── Global notifier — import this everywhere ─────────
