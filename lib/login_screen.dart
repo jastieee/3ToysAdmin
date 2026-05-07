@@ -74,17 +74,22 @@ class _LoginScreenState extends State<LoginScreen>
     );
 
     if (result.success) {
+      print('=== RAW result.data ===');
+      print(result.data);
+      print('=== admin_modules ===');
+      print(result.data?['admin_modules']);
+      print('=== user key (if nested) ===');
+      print(result.data?['user']);
       // ── Admin guard ───────────────────────────────────────
-      final roleId = int.tryParse(result.data?['role_id'].toString() ?? '0') ?? 0;
-      final isAdmin = roleId == 1 || roleId == 2; // Superadmin or Admin
+      final adminModules = List<Map<String, dynamic>>.from(
+        result.data?['admin_modules'] ?? [],
+      );
 
-      if (isWindows && !isAdmin) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Access denied. This application is for administrators only.';
-        });
-        return;
-      }
+      final accessibleAdminModules = adminModules.where((m) {
+        return m['can_access'] == true || m['can_access'] == 1;
+      }).toList();
+
+      result.data?['accessible_admin_modules'] = accessibleAdminModules;
       // ─────────────────────────────────────────────────────
       // ─────────────────────────────────────────────────────
 

@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:open_file/open_file.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:excel/excel.dart' as excel;
 
 import '../db/env.dart';
 import '../Utils/app_theme.dart';
@@ -155,10 +156,83 @@ class _ReportsScreenState extends State<ReportsScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+
+    final allowed = _allowedReports;
+
+    if (allowed.isNotEmpty) {
+      _selected = allowed.first;
+      _load();
+    } else {
+      _loading = false;
+      _error = 'You do not have permission to view reports.';
+    }
+  }
+
+  List<Map<String, dynamic>> get _permissions {
+    final rawAdmin = widget.currentUser?['admin_modules'];
+    final rawAll = widget.currentUser?['permissions'];
+
+    final raw = rawAdmin is List ? rawAdmin : rawAll;
+
+    return (raw as List?)
+        ?.map((e) => Map<String, dynamic>.from(e as Map))
+        .toList() ??
+        [];
+  }
+
+  bool hasPermission(String moduleName) {
+    return _permissions.any((p) {
+      final name = p['module_name']?.toString().trim().toUpperCase() ?? '';
+      final canAccess =
+          p['can_access'] == true ||
+              p['can_access'] == 1 ||
+              p['can_access'].toString() == '1';
+
+      return name == moduleName.trim().toUpperCase() && canAccess;
+    });
+  }
+
+  String _permissionForReport(ReportType type) {
+    switch (type) {
+      case ReportType.dailySales:
+        return 'REPORT_DAILY_SALES';
+      case ReportType.salesPerClerk:
+        return 'REPORT_SALES_PER_CLERK';
+      case ReportType.transfer:
+        return 'REPORT_WAREHOUSE_TRANSFER';
+      case ReportType.refund:
+        return 'REPORT_REFUND';
+      case ReportType.disposal:
+        return 'REPORT_DISPOSAL';
+      case ReportType.lowStock:
+        return 'REPORT_LOW_STOCK';
+    }
+  }
+
+  bool get canViewReportsModule => hasPermission('REPORT_VIEW');
+
+  bool canViewReport(ReportType type) {
+    return hasPermission(_permissionForReport(type));
+  }
+
+  List<ReportType> get _allowedReports {
+    return ReportType.values.where(canViewReport).toList();
+  }
+
+  bool get canExportReports {
+    return hasPermission('REPORT_EXPORT');
   }
 
   Future<void> _load() async {
+    if (!canViewReport(_selected)) {
+      setState(() {
+        _loading = false;
+        _error = 'You do not have permission to view this report.';
+        _data = {};
+      });
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
@@ -260,6 +334,202 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
+  Future<void> _exportXlsx() async {
+    try {
+      final rows = _toList(
+        _selected == ReportType.lowStock ? _data['all'] : _data['rows'],
+      );
+
+      final book = excel.Excel.createExcel();
+      final sheet = book['Report'];
+
+      sheet.appendRow([
+        excel.TextCellValue("Three E's Toys"),
+      ]);
+
+      sheet.appendRow([
+        excel.TextCellValue(_selected.label),
+      ]);
+
+      sheet.appendRow([
+        excel.TextCellValue('Generated'),
+        excel.TextCellValue(DateFormat('MMMM d, yyyy hh:mm a').format(DateTime.now())),
+      ]);
+
+      sheet.appendRow([]);
+
+      switch (_selected) {
+        case ReportType.dailySales:
+          sheet.appendRow([
+            excel.TextCellValue('Date'),
+            excel.TextCellValue('Transactions'),
+            excel.TextCellValue('Customers'),
+            excel.TextCellValue('Gross'),
+            excel.TextCellValue('Refunds'),
+            excel.TextCellValue('Net Sales'),
+          ]);
+
+          for (final r in rows) {
+            sheet.appendRow([
+              excel.TextCellValue(r['sale_date']?.toString() ?? '-'),
+              excel.IntCellValue(_toInt(r['transaction_count'])),
+              excel.IntCellValue(_toInt(r['unique_customers'])),
+              excel.DoubleCellValue(_toDouble(r['gross_sales'])),
+              excel.DoubleCellValue(_toDouble(r['refunds'])),
+              excel.DoubleCellValue(_toDouble(r['net_sales'])),
+            ]);
+          }
+          break;
+
+        case ReportType.salesPerClerk:
+          sheet.appendRow([
+            excel.TextCellValue('Clerk Name'),
+            excel.TextCellValue('Transactions'),
+            excel.TextCellValue('Gross'),
+            excel.TextCellValue('Refunds'),
+            excel.TextCellValue('Net Sales'),
+          ]);
+
+          for (final r in rows) {
+            sheet.appendRow([
+              excel.TextCellValue(r['full_name']?.toString() ?? '-'),
+              excel.IntCellValue(_toInt(r['transaction_count'])),
+              excel.DoubleCellValue(_toDouble(r['gross_sales'])),
+              excel.DoubleCellValue(_toDouble(r['refunds'])),
+              excel.DoubleCellValue(_toDouble(r['net_sales'])),
+            ]);
+          }
+          break;
+
+        case ReportType.transfer:
+          sheet.appendRow([
+            excel.TextCellValue('Transfer No.'),
+            excel.TextCellValue('Date'),
+            excel.TextCellValue('Warehouse'),
+            excel.TextCellValue('Store'),
+            excel.TextCellValue('By'),
+            excel.TextCellValue('Value'),
+          ]);
+
+          for (final r in rows) {
+            sheet.appendRow([
+              excel.TextCellValue(r['transfer_no']?.toString() ?? '-'),
+              excel.TextCellValue(_formatDateStr(r['transfer_date']?.toString())),
+              excel.TextCellValue(r['warehouse_name']?.toString() ?? '-'),
+              excel.TextCellValue(r['store_name']?.toString() ?? '-'),
+              excel.TextCellValue(r['transferred_by']?.toString() ?? '-'),
+              excel.DoubleCellValue(_toDouble(r['total_value'])),
+            ]);
+          }
+          break;
+
+        case ReportType.refund:
+          sheet.appendRow([
+            excel.TextCellValue('Refund ID'),
+            excel.TextCellValue('Txn No.'),
+            excel.TextCellValue('Type'),
+            excel.TextCellValue('Store'),
+            excel.TextCellValue('Original Cashier'),
+            excel.TextCellValue('Processed By'),
+            excel.TextCellValue('Amount'),
+          ]);
+
+          for (final r in rows) {
+            sheet.appendRow([
+              excel.IntCellValue(_toInt(r['refund_id'])),
+              excel.TextCellValue(r['transaction_no']?.toString() ?? '-'),
+              excel.TextCellValue(r['refund_type']?.toString() ?? '-'),
+              excel.TextCellValue(r['store_name']?.toString() ?? '-'),
+              excel.TextCellValue(r['original_cashier']?.toString() ?? '-'),
+              excel.TextCellValue(r['processed_by']?.toString() ?? '-'),
+              excel.DoubleCellValue(_toDouble(r['total_amount'])),
+            ]);
+          }
+          break;
+
+        case ReportType.disposal:
+          sheet.appendRow([
+            excel.TextCellValue('Date'),
+            excel.TextCellValue('Warehouse'),
+            excel.TextCellValue('Reason'),
+            excel.TextCellValue('Disposed By'),
+            excel.TextCellValue('Items'),
+            excel.TextCellValue('Total Loss'),
+          ]);
+
+          for (final r in rows) {
+            sheet.appendRow([
+              excel.TextCellValue(_formatDateStr(r['disposal_date']?.toString())),
+              excel.TextCellValue(r['warehouse_name']?.toString() ?? '-'),
+              excel.TextCellValue(r['reason']?.toString() ?? '-'),
+              excel.TextCellValue(r['disposed_by']?.toString() ?? '-'),
+              excel.IntCellValue(_toInt(r['item_count'])),
+              excel.DoubleCellValue(_toDouble(r['total_loss'])),
+            ]);
+          }
+          break;
+
+        case ReportType.lowStock:
+          sheet.appendRow([
+            excel.TextCellValue('Source'),
+            excel.TextCellValue('Location'),
+            excel.TextCellValue('Code'),
+            excel.TextCellValue('Description'),
+            excel.TextCellValue('Qty'),
+            excel.TextCellValue('Unit Price'),
+          ]);
+
+          for (final r in rows) {
+            sheet.appendRow([
+              excel.TextCellValue(r['source']?.toString() ?? '-'),
+              excel.TextCellValue(r['location_name']?.toString() ?? '-'),
+              excel.TextCellValue(r['product_code']?.toString() ?? '-'),
+              excel.TextCellValue(r['item_description']?.toString() ?? '-'),
+              excel.IntCellValue(_toInt(r['quantity'])),
+              excel.DoubleCellValue(_toDouble(r['unit_price'])),
+            ]);
+          }
+          break;
+      }
+
+      final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
+      final reportsDir = Directory('$userProfile/Documents/PO Reports');
+
+      if (!await reportsDir.exists()) {
+        await reportsDir.create(recursive: true);
+      }
+
+      final fileName = '${_selected.apiKey}_${_fileFmt.format(DateTime.now())}.xlsx';
+      final file = File('${reportsDir.path}/$fileName');
+
+      final bytes = book.save();
+      if (bytes == null) throw Exception('Failed to generate XLSX file.');
+
+      await file.writeAsBytes(bytes);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('XLSX saved: ${file.path}'),
+          backgroundColor: themeNotifier.theme.green,
+          action: SnackBarAction(
+            label: 'Open',
+            textColor: Colors.white,
+            onPressed: () => OpenFile.open(file.path),
+          ),
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('XLSX failed: $e'),
+          backgroundColor: themeNotifier.theme.red,
+        ),
+      );
+    }
+  }
+
   Future<void> _exportPdf() async {
     setState(() => _exportingPdf = true);
 
@@ -283,11 +553,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final pdf = pw.Document();
     final now = DateTime.now();
 
-    const headerBg = PdfColor.fromInt(0xFF2E3192);
-    const white = PdfColors.white;
-    const dark = PdfColor.fromInt(0xFF333333);
-    const gray = PdfColor.fromInt(0xFF777777);
-    const alt = PdfColor.fromInt(0xFFF4F4F4);
+    const headerBg = PdfColors.white;
+    const white = PdfColors.black;
+    const dark = PdfColors.black;
+    const gray = PdfColor.fromInt(0xFF555555);
+    const alt = PdfColor.fromInt(0xFFF7F7F7);
 
     String dateLabel = 'All Dates';
     if (_dateFrom != null && _dateTo != null) {
@@ -304,7 +574,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         textAlign:
         right ? pw.TextAlign.right : center ? pw.TextAlign.center : pw.TextAlign.left,
         style: pw.TextStyle(
-          color: white,
+          color: PdfColors.black,
           fontSize: 8,
           fontWeight: pw.FontWeight.bold,
         ),
@@ -313,31 +583,37 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     pw.Widget banner() {
       return pw.Container(
-        padding: const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        padding: const pw.EdgeInsets.only(bottom: 10),
         decoration: const pw.BoxDecoration(
-          color: headerBg,
-          borderRadius: pw.BorderRadius.all(pw.Radius.circular(8)),
+          border: pw.Border(
+            bottom: pw.BorderSide(
+              color: PdfColors.black,
+              width: 1,
+            ),
+          ),
         ),
         child: pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
                 pw.Text(
-                  "Three E's Toys",
+                  "THREE E'S TOYS",
                   style: pw.TextStyle(
-                    color: white,
-                    fontSize: 18,
+                    color: PdfColors.black,
+                    fontSize: 16,
                     fontWeight: pw.FontWeight.bold,
                   ),
                 ),
-                pw.SizedBox(height: 2),
+                pw.SizedBox(height: 3),
                 pw.Text(
-                  _selected.label,
-                  style: const pw.TextStyle(
-                    color: PdfColor.fromInt(0xFFFFE082),
+                  _selected.label.toUpperCase(),
+                  style: pw.TextStyle(
+                    color: PdfColors.black,
                     fontSize: 11,
+                    fontWeight: pw.FontWeight.bold,
                   ),
                 ),
               ],
@@ -347,14 +623,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
               children: [
                 pw.Text(
                   'Period: $dateLabel',
-                  style: const pw.TextStyle(color: PdfColor.fromInt(0xFFFFE082), fontSize: 9),
+                  style: const pw.TextStyle(
+                    color: PdfColors.black,
+                    fontSize: 9,
+                  ),
                 ),
                 pw.Text(
-                  DateFormat('MMMM d, yyyy hh:mm a').format(now),
-                  style: pw.TextStyle(
-                    color: white,
+                  'Generated: ${DateFormat('MMMM d, yyyy hh:mm a').format(now)}',
+                  style: const pw.TextStyle(
+                    color: PdfColors.black,
                     fontSize: 9,
-                    fontWeight: pw.FontWeight.bold,
                   ),
                 ),
               ],
@@ -713,7 +991,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 pw.Text(
                   e[1],
                   style: pw.TextStyle(
-                    color: const PdfColor.fromInt(0xFF2E3192),
+                    color: PdfColor.fromInt(0xFFEFEFEF),
                     fontSize: 11,
                     fontWeight: pw.FontWeight.bold,
                   ),
@@ -830,7 +1108,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
               ),
             ),
-          ...ReportType.values.map(
+          ..._allowedReports.map(
                 (type) => _SidebarItem(
               type: type,
               selected: _selected == type,
@@ -867,34 +1145,54 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
             ],
           ),
-          _exportingPdf
-              ? SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: t.blue,
+
+          if (canExportReports)
+            Row(
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: t.textHi,
+                    foregroundColor: t.bg,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                  ),
+                  onPressed: _exportingPdf ? null : _exportPdf,
+                  icon: _exportingPdf
+                      ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: t.bg,
+                    ),
+                  )
+                      : const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                  label: const Text('PDF', style: TextStyle(fontSize: 13)),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: t.green,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                  ),
+                  onPressed: _exportXlsx,
+                  icon: const Icon(Icons.table_chart_rounded, size: 16),
+                  label: const Text('XLSX', style: TextStyle(fontSize: 13)),
+                ),
+              ],
             ),
-          )
-              : ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: t.blue,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 10,
-              ),
-            ),
-            onPressed: _exportPdf,
-            icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
-            label: const Text(
-              'Export PDF',
-              style: TextStyle(fontSize: 13),
-            ),
-          ),
         ],
       ),
     );

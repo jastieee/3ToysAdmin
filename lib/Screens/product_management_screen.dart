@@ -34,14 +34,9 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
   String? _error;
 
   List<Map<String, dynamic>> _products = [];
-  List<Map<String, dynamic>> _pendingItems = [];
   List<String> _categories = [];
 
-  bool _pendingLoading = false;
-  int _tabIndex = 0;
-
   String _searchQuery = '';
-
   int _itemsPerPage = 10;
   int _currentPage = 1;
 
@@ -57,11 +52,45 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
 
   int get _currentUserId => _toInt(widget.currentUser?['user_id']);
 
+  // ── Permissions ─────────────────────────────────────────────────────────
+  List<Map<String, dynamic>> get _permissions {
+    final rawAdmin = widget.currentUser?['admin_modules'];
+    final rawAll = widget.currentUser?['permissions'];
+
+    final raw = rawAdmin is List ? rawAdmin : rawAll;
+
+    return (raw as List?)
+        ?.map((e) => Map<String, dynamic>.from(e as Map))
+        .toList() ??
+        [];
+  }
+
+  bool hasPermission(String moduleName) {
+    return _permissions.any((p) {
+      final name = p['module_name']?.toString().trim().toUpperCase() ?? '';
+
+      final canAccess =
+          p['can_access'] == true ||
+              p['can_access'] == 1 ||
+              p['can_access'].toString() == '1';
+
+      return name == moduleName.trim().toUpperCase() && canAccess;
+    });
+  }
+
+  bool get canViewProducts => hasPermission('PRODUCT_VIEW') ;
+  bool get canImportProducts =>
+      hasPermission('PRODUCT_CREATE');
+  bool get canCreateProducts => hasPermission('PRODUCT_CREATE');
+  bool get canEditProducts => hasPermission('PRODUCT_EDIT');
+  bool get canDeleteProducts => hasPermission('PRODUCT_DELETE');
+  bool get canManageUom =>
+      hasPermission('PRODUCT_MANAGE_UOM') ;
+
   @override
   void initState() {
     super.initState();
     _load();
-    _loadPending();
   }
 
   // ── Safe converters ─────────────────────────────────────────────────────
@@ -82,14 +111,21 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
   String _toStr(dynamic v) => v?.toString() ?? '';
 
   List<Map<String, dynamic>> _toList(dynamic v) =>
-      (v as List?)?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ??
-          [];
+      (v as List?)?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ?? [];
 
   List<String> _toStrList(dynamic v) =>
       (v as List?)?.map((e) => e.toString()).toList() ?? [];
 
   // ── Loaders ─────────────────────────────────────────────────────────────
   Future<void> _load() async {
+    if (!canViewProducts) {
+      setState(() {
+        _loading = false;
+        _error = 'You do not have permission to view products.';
+      });
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
@@ -111,29 +147,6 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     });
   }
 
-  Future<void> _loadPending() async {
-    setState(() => _pendingLoading = true);
-    try {
-      final res = await http.post(
-        Uri.parse(ENV.PENDING_ITEMS_URL),
-        body: {'action': 'fetch'},
-      );
-      final data = jsonDecode(res.body);
-
-      if (!mounted) return;
-
-      setState(() {
-        _pendingLoading = false;
-        if (data['success'] == true) {
-          _pendingItems = List<Map<String, dynamic>>.from(data['items']);
-        }
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _pendingLoading = false);
-    }
-  }
-
   // ── Filters + paging ────────────────────────────────────────────────────
   List<Map<String, dynamic>> get _filtered {
     final q = _searchQuery.trim().toLowerCase();
@@ -141,6 +154,7 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     return _products.where((p) {
       if (q.isEmpty) return true;
       return _toStr(p['product_code']).toLowerCase().contains(q) ||
+          _toStr(p['uom']).toLowerCase().contains(q) ||
           _toStr(p['item_description']).toLowerCase().contains(q);
     }).toList();
   }
@@ -168,31 +182,19 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     final total = _totalPages;
     final current = _currentPage;
 
-    if (total <= 7) {
-      return List<int>.generate(total, (i) => i + 1);
-    }
+    if (total <= 7) return List<int>.generate(total, (i) => i + 1);
 
-    final items = <dynamic>[];
-
-    items.add(1);
-
-    if (current > 3) {
-      items.add('...');
-    }
+    final items = <dynamic>[1];
+    if (current > 3) items.add('...');
 
     final start = current <= 3 ? 2 : current - 1;
     final end = current >= total - 2 ? total - 1 : current + 1;
 
     for (int i = start; i <= end; i++) {
-      if (i > 1 && i < total) {
-        items.add(i);
-      }
+      if (i > 1 && i < total) items.add(i);
     }
 
-    if (current < total - 2) {
-      items.add('...');
-    }
-
+    if (current < total - 2) items.add('...');
     items.add(total);
 
     return items;
@@ -207,18 +209,21 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
 
   // ── Actions ──────────────────────────────────────────────────────────────
   Future<void> _confirmDelete(Map<String, dynamic> product) async {
+    if (!canDeleteProducts) {
+      _snack('You do not have permission to delete products.', error: true);
+      return;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) =>
-          _ConfirmDialog(
-            title: 'Delete Product',
-            message:
-            'Remove "${_toStr(product['item_description'])}" (${_toStr(
-                product['product_code'])}) permanently? '
-                'This will fail if the product has existing stock records.',
-            confirmLabel: 'Delete',
-            confirmColor: _red,
-          ),
+      builder: (_) => _ConfirmDialog(
+        title: 'Delete Product',
+        message:
+        'Remove "${_toStr(product['item_description'])}" (${_toStr(product['product_code'])}) permanently? '
+            'This will fail if the product has existing stock records.',
+        confirmLabel: 'Delete',
+        confirmColor: _red,
+      ),
     );
 
     if (ok != true || !mounted) return;
@@ -243,21 +248,35 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
   }
 
   Future<void> _openForm({Map<String, dynamic>? existing}) async {
+    if (existing == null && !canCreateProducts) {
+      _snack('You do not have permission to create products.', error: true);
+      return;
+    }
+
+    if (existing != null && !canEditProducts) {
+      _snack('You do not have permission to edit products.', error: true);
+      return;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) =>
-          _ProductFormDialog(
-            existing: existing,
-            categories: _categories,
-            currentUserId: _currentUserId,
-          ),
+      builder: (_) => _ProductFormDialog(
+        existing: existing,
+        categories: _categories,
+        currentUserId: _currentUserId,
+      ),
     );
 
     if (ok == true) _load();
   }
 
   Future<void> _openUnitsForm(Map<String, dynamic> product) async {
+    if (!canManageUom) {
+      _snack('You do not have permission to manage UOM.', error: true);
+      return;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -270,51 +289,26 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     if (ok == true) _load();
   }
 
-  Future<void> _importProductsToStore() async {
+  Future<void> _importProducts() async {
+    if (!canImportProducts) {
+      _snack('You do not have permission to import products.', error: true);
+      return;
+    }
+
     final result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['csv', 'xlsx'],
       withData: kIsWeb,
     );
+
     if (result == null || result.files.isEmpty) return;
 
     try {
-      final res = await http.get(Uri.parse(ENV.STORES_WAREHOUSES_URL));
-      final data = jsonDecode(res.body);
-
-      if (data['success'] != true) {
-        _snack('Failed to load stores/warehouses', error: true);
-        return;
-      }
-
-      final stores = List<Map<String, dynamic>>.from(data['stores']);
-      final warehouses = List<Map<String, dynamic>>.from(data['warehouses']);
-
-      if (!mounted) return;
-
-      final selection = await showDialog<Map<String, int>>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) =>
-            _ImportDestinationDialog(
-              stores: stores,
-              warehouses: warehouses,
-            ),
-      );
-
-      if (selection == null) return;
-
-      final storeId = selection['store_id']!;
-      final warehouseId = selection['warehouse_id']!;
-
       final file = result.files.single;
       final request = http.MultipartRequest(
         'POST',
-        Uri.parse(ENV.IMPORT_STORE_INVENTORY_URL),
+        Uri.parse(ENV.IMPORT_PRODUCTS_URL),
       );
-
-      request.fields['store_id'] = '$storeId';
-      request.fields['warehouse_id'] = '$warehouseId';
 
       if (kIsWeb) {
         final bytes = file.bytes;
@@ -322,8 +316,7 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
           _snack('Unable to read file.', error: true);
           return;
         }
-        request.files.add(
-            http.MultipartFile.fromBytes('file', bytes, filename: file.name));
+        request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: file.name));
       } else {
         final path = file.path;
         if (path == null || path.isEmpty) {
@@ -339,46 +332,38 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
 
       if (response.statusCode == 200 && respData['success'] == true) {
         final inserted = _toInt(respData['inserted']);
+        final updated = _toInt(respData['updated']);
+        final pending = _toInt(respData['pending']);
         final errors = (respData['errors'] as List?) ?? [];
 
         if (errors.isEmpty) {
-          _snack('Import successful: $inserted item(s) uploaded.');
+          _snack('Import successful: $inserted inserted, $updated updated, $pending pending.');
         } else {
-          _snack('Imported $inserted item(s) with ${errors.length} issue(s).');
+          _snack('Imported with ${errors.length} issue(s): $inserted inserted, $updated updated, $pending pending.');
         }
 
         await _load();
-        await _loadPending();
 
         if (errors.isNotEmpty && mounted) {
           showDialog(
             context: context,
-            builder: (_) =>
-                AlertDialog(
-                  backgroundColor: _surface,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  title: Text(
-                    'Import Result',
-                    style: TextStyle(
-                        color: _textHi, fontWeight: FontWeight.w700),
-                  ),
-                  content: SizedBox(
-                    width: 420,
-                    child: SingleChildScrollView(
-                      child: Text(
-                        errors.join('\n'),
-                        style: TextStyle(color: _textLo, fontSize: 13),
-                      ),
-                    ),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text('Close', style: TextStyle(color: _blue)),
-                    ),
-                  ],
+            builder: (_) => AlertDialog(
+              backgroundColor: _surface,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              title: Text('Import Result', style: TextStyle(color: _textHi, fontWeight: FontWeight.w700)),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Text(errors.join('\n'), style: TextStyle(color: _textLo, fontSize: 13)),
                 ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text('Close', style: TextStyle(color: _blue)),
+                ),
+              ],
+            ),
           );
         }
       } else {
@@ -403,12 +388,8 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
   // ── UI ───────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return Center(child: CircularProgressIndicator(color: _blue));
-    }
-    if (_error != null) {
-      return _ErrorView(message: _error!, onRetry: _load);
-    }
+    if (_loading) return Center(child: CircularProgressIndicator(color: _blue));
+    if (_error != null) return _ErrorView(message: _error!, onRetry: _load);
 
     return Scaffold(
       backgroundColor: _bg,
@@ -423,15 +404,11 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
                   children: [
                     Text(
                       'Product Master',
-                      style: TextStyle(
-                        color: _textHi,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: TextStyle(color: _textHi, fontSize: 24, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Register products available for warehouse & store',
+                      'Product code, UOM, description, and selling price / SRP',
                       style: TextStyle(color: _textLo, fontSize: 12),
                     ),
                   ],
@@ -440,140 +417,64 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
                 IconButton(
                   tooltip: 'Refresh',
                   icon: Icon(Icons.refresh_rounded, color: _textLo),
-                  onPressed: () {
-                    _load();
-                    _loadPending();
-                  },
+                  onPressed: _load,
                 ),
                 const SizedBox(width: 8),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.orange,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                if (canImportProducts) ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.orange,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
+                    onPressed: _importProducts,
+                    icon: const Icon(Icons.upload_file_rounded, size: 18),
+                    label: const Text('Import'),
                   ),
-                  onPressed: _importProductsToStore,
-                  icon: const Icon(Icons.upload_file_rounded, size: 18),
-                  label: const Text('Import'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _blue,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                  const SizedBox(width: 8),
+                ],
+                if (canCreateProducts)
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _blue,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
+                    onPressed: () => _openForm(),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('New Product'),
                   ),
-                  onPressed: () => _openForm(),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('New Product'),
-                ),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: Row(
-              children: [
-                _Tab(
-                  label: 'Products',
-                  index: 0,
-                  current: _tabIndex,
-                  onTap: (i) => setState(() => _tabIndex = i),
-                ),
-                const SizedBox(width: 8),
-                _Tab(
-                  label: 'Pending Items',
-                  index: 1,
-                  current: _tabIndex,
-                  onTap: (i) => setState(() => _tabIndex = i),
-                  badge: _pendingItems.length,
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _tabIndex == 0 ? _buildProductsTab() : _buildPendingTab(),
-          ),
+          Expanded(child: _buildProductsTab()),
         ],
       ),
     );
   }
 
-  Widget _buildProductsTab() =>
-      RefreshIndicator(
-        color: _blue,
-        backgroundColor: _surface,
-        onRefresh: _load,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(child: _buildFilters()),
-            SliverToBoxAdapter(child: _buildStats()),
-            const SliverToBoxAdapter(child: SizedBox(height: 8)),
-            _isWindows ? _buildTable() : _buildCards(),
-            SliverToBoxAdapter(child: _buildPagination()),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
-          ],
-        ),
-      );
+  Widget _buildProductsTab() => RefreshIndicator(
+    color: _blue,
+    backgroundColor: _surface,
+    onRefresh: _load,
+    child: CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverToBoxAdapter(child: _buildFilters()),
+        SliverToBoxAdapter(child: _buildStats()),
+        const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        _isWindows ? _buildTable() : _buildCards(),
+        SliverToBoxAdapter(child: _buildPagination()),
+        const SliverToBoxAdapter(child: SizedBox(height: 32)),
+      ],
+    ),
+  );
 
-  Widget _buildPendingTab() {
-    if (_pendingLoading) {
-      return Center(child: CircularProgressIndicator(color: _blue));
-    }
-
-    if (_pendingItems.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.check_circle_outline_rounded, color: _green, size: 48),
-            const SizedBox(height: 12),
-            Text(
-              'No pending items',
-              style: TextStyle(color: _textLo, fontSize: 14),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      color: _blue,
-      backgroundColor: _surface,
-      onRefresh: _loadPending,
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-        itemCount: _pendingItems.length,
-        itemBuilder: (context, index) {
-          final item = _pendingItems[index];
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _PendingItemCard(
-              item: item,
-              onAssigned: () {
-                _load();
-                _loadPending();
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildFilters() =>
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _SearchBar(onChanged: _onSearchChanged),
-          ],
-        ),
-      );
+  Widget _buildFilters() => Padding(
+    padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [_SearchBar(onChanged: _onSearchChanged)],
+    ),
+  );
 
   Widget _buildStats() {
     final total = _products.length;
@@ -588,12 +489,8 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
         children: [
           _MiniStat(label: 'Total Products', value: '$total', color: _blue),
           _MiniStat(label: 'Filtered', value: '$filtered', color: _teal),
-          _MiniStat(label: 'Showing',
-              value: '$showing / $_itemsPerPage',
-              color: _amber),
-          _MiniStat(label: 'Page',
-              value: '$_currentPage / $_totalPages',
-              color: _green),
+          _MiniStat(label: 'Showing', value: '$showing / $_itemsPerPage', color: _amber),
+          _MiniStat(label: 'Page', value: '$_currentPage / $_totalPages', color: _green),
         ],
       ),
     );
@@ -614,16 +511,13 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 20, vertical: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                 child: Row(
                   children: const [
                     Expanded(flex: 2, child: _TH('PRODUCT CODE')),
-                    Expanded(flex: 5, child: _TH('DESCRIPTION')),
-                    Expanded(flex: 2, child: _TH('UNIT PRICE')),
-                    Expanded(flex: 3, child: _TH('UOM')),
-                    Expanded(flex: 2, child: _TH('WH STOCK')),
-                    Expanded(flex: 2, child: _TH('STORE STOCK')),
+                    Expanded(flex: 2, child: _TH('UOM')),
+                    Expanded(flex: 6, child: _TH('DESCRIPTION')),
+                    Expanded(flex: 2, child: _TH('SELLING PRICE / SRP')),
                     SizedBox(width: 118, child: _TH('ACTIONS')),
                   ],
                 ),
@@ -632,16 +526,10 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
               if (list.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(32),
-                  child: Text(
-                    'No products found',
-                    style: TextStyle(color: _textLo),
-                  ),
+                  child: Text('No products found', style: TextStyle(color: _textLo)),
                 )
               else
-                ...list
-                    .asMap()
-                    .entries
-                    .map((e) {
+                ...list.asMap().entries.map((e) {
                   final idx = e.key;
                   final prod = e.value;
                   return Column(
@@ -649,6 +537,9 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
                       if (idx > 0) Divider(height: 1, color: _border),
                       _TableRow(
                         product: prod,
+                        canEdit: canEditProducts,
+                        canDelete: canDeleteProducts,
+                        canManageUom: canManageUom,
                         onEdit: () => _openForm(existing: prod),
                         onUnits: () => _openUnitsForm(prod),
                         onDelete: () => _confirmDelete(prod),
@@ -668,12 +559,7 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
 
     if (list.isEmpty) {
       return SliverFillRemaining(
-        child: Center(
-          child: Text(
-            'No products found',
-            style: TextStyle(color: _textLo),
-          ),
-        ),
+        child: Center(child: Text('No products found', style: TextStyle(color: _textLo))),
       );
     }
 
@@ -685,6 +571,9 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: _ProductCard(
               product: prod,
+              canEdit: canEditProducts,
+              canDelete: canDeleteProducts,
+              canManageUom: canManageUom,
               onEdit: () => _openForm(existing: prod),
               onUnits: () => _openUnitsForm(prod),
               onDelete: () => _confirmDelete(prod),
@@ -706,13 +595,8 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Text(
-            'Total: ${_filtered.length}',
-            style: TextStyle(color: _textHi, fontSize: 14),
-          ),
+          Text('Total: ${_filtered.length}', style: TextStyle(color: _textHi, fontSize: 14)),
           const SizedBox(width: 16),
-
-          // page size dropdown
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
@@ -727,10 +611,7 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
               icon: Icon(Icons.keyboard_arrow_down_rounded, color: _textLo),
               style: TextStyle(color: _textHi, fontSize: 14),
               items: _pageSizeOptions.map((size) {
-                return DropdownMenuItem<int>(
-                  value: size,
-                  child: Text('$size'),
-                );
+                return DropdownMenuItem<int>(value: size, child: Text('$size'));
               }).toList(),
               onChanged: (value) {
                 if (value == null) return;
@@ -741,24 +622,18 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
               },
             ),
           ),
-
           const SizedBox(width: 16),
-
           _PageNavButton(
             label: '<',
             enabled: _currentPage > 1,
             onTap: () => _goToPage(_currentPage - 1),
           ),
           const SizedBox(width: 6),
-
           ...items.map((item) {
             if (item == '...') {
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  '...',
-                  style: TextStyle(color: _textLo, fontSize: 14),
-                ),
+                child: Text('...', style: TextStyle(color: _textLo, fontSize: 14)),
               );
             }
 
@@ -772,7 +647,6 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
               ),
             );
           }),
-
           _PageNavButton(
             label: '>',
             enabled: _currentPage < _totalPages,
@@ -784,61 +658,23 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
   }
 }
 
-class _PageNavButton extends StatelessWidget {
-  final String label;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  const _PageNavButton({
-    required this.label,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: enabled ? onTap : null,
-      child: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: enabled ? _surface : _surface.withOpacity(0.5),
-          shape: BoxShape.circle,
-          border: Border.all(color: _border),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: enabled ? _textHi : _textLo,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 // ── Table row ──────────────────────────────────────────────────────────────
 class _TableRow extends StatelessWidget {
   final Map<String, dynamic> product;
   final VoidCallback onEdit, onUnits, onDelete;
+  final bool canEdit;
+  final bool canDelete;
+  final bool canManageUom;
 
   const _TableRow({
     required this.product,
     required this.onEdit,
     required this.onUnits,
     required this.onDelete,
+    required this.canEdit,
+    required this.canDelete,
+    required this.canManageUom,
   });
-
-  int _toInt(dynamic v) {
-    if (v == null) return 0;
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse(v.toString()) ?? 0;
-  }
 
   double _toDouble(dynamic v) {
     if (v == null) return 0.0;
@@ -851,10 +687,10 @@ class _TableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final whStock = _toInt(product['warehouse_stock']);
-    final storeStock = _toInt(product['store_stock']);
     final unitPrice = _toDouble(product['unit_price']);
-    final unitsSummary = _toStr(product['units_summary']).trim();
+    final uom = _toStr(product['uom']).trim().isEmpty
+        ? 'PCS'
+        : _toStr(product['uom']).trim().toUpperCase();
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -873,7 +709,15 @@ class _TableRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            flex: 5,
+            flex: 2,
+            child: Text(
+              uom,
+              style: TextStyle(color: _green, fontSize: 13, fontWeight: FontWeight.w600),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Expanded(
+            flex: 6,
             child: Text(
               _toStr(product['item_description']).trim(),
               style: TextStyle(color: _textHi, fontSize: 13),
@@ -884,47 +728,38 @@ class _TableRow extends StatelessWidget {
             flex: 2,
             child: Text(
               '₱${unitPrice.toStringAsFixed(2)}',
-              style: TextStyle(
-                color: _amber,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(color: _amber, fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
-          Expanded(
-            flex: 3,
-            child: Text(
-              unitsSummary.isEmpty ? 'PCS = 1 PCS' : unitsSummary,
-              style: TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Expanded(flex: 2, child: _StockChip(value: whStock, label: 'WH')),
-          Expanded(flex: 2, child: _StockChip(value: storeStock, label: 'ST')),
           SizedBox(
             width: 118,
             child: Row(
               children: [
-                _IconBtn(
-                  icon: Icons.straighten_rounded,
-                  color: _green,
-                  tooltip: 'Manage UOM',
-                  onTap: onUnits,
-                ),
-                const SizedBox(width: 4),
-                _IconBtn(
-                  icon: Icons.edit_rounded,
-                  color: _blue,
-                  tooltip: 'Edit',
-                  onTap: onEdit,
-                ),
-                const SizedBox(width: 4),
-                _IconBtn(
-                  icon: Icons.delete_rounded,
-                  color: _red,
-                  tooltip: 'Delete',
-                  onTap: onDelete,
-                ),
+                if (canManageUom) ...[
+                  _IconBtn(
+                    icon: Icons.straighten_rounded,
+                    color: _green,
+                    tooltip: 'Manage UOM',
+                    onTap: onUnits,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                if (canEdit) ...[
+                  _IconBtn(
+                    icon: Icons.edit_rounded,
+                    color: _blue,
+                    tooltip: 'Edit',
+                    onTap: onEdit,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                if (canDelete)
+                  _IconBtn(
+                    icon: Icons.delete_rounded,
+                    color: _red,
+                    tooltip: 'Delete',
+                    onTap: onDelete,
+                  ),
               ],
             ),
           ),
@@ -934,227 +769,22 @@ class _TableRow extends StatelessWidget {
   }
 }
 
-class _ImportDestinationDialog extends StatefulWidget {
-  final List<Map<String, dynamic>> stores;
-  final List<Map<String, dynamic>> warehouses;
-
-  const _ImportDestinationDialog({
-    required this.stores,
-    required this.warehouses,
-  });
-
-  @override
-  State<_ImportDestinationDialog> createState() => _ImportDestinationDialogState();
-}
-
-class _ImportDestinationDialogState extends State<_ImportDestinationDialog> {
-  int? _selectedStoreId;
-  int? _selectedWarehouseId;
-
-  int _toInt(dynamic v) {
-    if (v == null) return 0;
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse(v.toString()) ?? 0;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.stores.isNotEmpty) {
-      _selectedStoreId = _toInt(widget.stores.first['store_id']);
-    }
-    if (widget.warehouses.isNotEmpty) {
-      _selectedWarehouseId = _toInt(widget.warehouses.first['warehouse_id']);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: _surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.orange.withOpacity(0.4)),
-                    ),
-                    child: const Icon(Icons.upload_file_rounded, color: Colors.orange, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    'Import Destination',
-                    style: TextStyle(color: _textHi, fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: Icon(Icons.close_rounded, color: _textLo),
-                    onPressed: () => Navigator.of(context).pop(null),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Choose where to import store and warehouse stocks.',
-                style: TextStyle(color: _textLo, fontSize: 13),
-              ),
-              const SizedBox(height: 24),
-              _Label('Store'),
-              const SizedBox(height: 6),
-              _Dropdown(
-                value: _selectedStoreId,
-                items: widget.stores
-                    .map(
-                      (s) => DropdownMenuItem<int>(
-                    value: _toInt(s['store_id']),
-                    child: Text(
-                      s['store_name'].toString(),
-                      style: TextStyle(color: _textHi, fontSize: 14),
-                    ),
-                  ),
-                )
-                    .toList(),
-                onChanged: (v) => setState(() => _selectedStoreId = v),
-                icon: Icons.store_rounded,
-              ),
-              const SizedBox(height: 16),
-              _Label('Warehouse'),
-              const SizedBox(height: 6),
-              _Dropdown(
-                value: _selectedWarehouseId,
-                items: widget.warehouses
-                    .map(
-                      (w) => DropdownMenuItem<int>(
-                    value: _toInt(w['warehouse_id']),
-                    child: Text(
-                      w['warehouse_name'].toString(),
-                      style: TextStyle(color: _textHi, fontSize: 14),
-                    ),
-                  ),
-                )
-                    .toList(),
-                onChanged: (v) => setState(() => _selectedWarehouseId = v),
-                icon: Icons.warehouse_rounded,
-              ),
-              const SizedBox(height: 28),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: _border),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      onPressed: () => Navigator.of(context).pop(null),
-                      child: Text('Cancel', style: TextStyle(color: _textLo)),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.orange,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      onPressed: _selectedStoreId == null || _selectedWarehouseId == null
-                          ? null
-                          : () {
-                        Navigator.of(context).pop({
-                          'store_id': _selectedStoreId!,
-                          'warehouse_id': _selectedWarehouseId!,
-                        });
-                      },
-                      child: const Text(
-                        'Proceed',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Dropdown extends StatelessWidget {
-  final int? value;
-  final List<DropdownMenuItem<int>> items;
-  final ValueChanged<int?> onChanged;
-  final IconData icon;
-
-  const _Dropdown({
-    required this.value,
-    required this.items,
-    required this.onChanged,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return DropdownButtonFormField<int>(
-      value: value,
-      items: items,
-      onChanged: onChanged,
-      dropdownColor: _surface,
-      icon: Icon(Icons.keyboard_arrow_down_rounded, color: _textLo),
-      decoration: InputDecoration(
-        prefixIcon: Icon(icon, color: _textLo, size: 18),
-        filled: true,
-        fillColor: Colors.white.withOpacity(0.04),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: _border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: _border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: BorderSide(color: _blue, width: 1.5),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-      ),
-    );
-  }
-}
-
 class _ProductCard extends StatelessWidget {
   final Map<String, dynamic> product;
   final VoidCallback onEdit, onUnits, onDelete;
+  final bool canEdit;
+  final bool canDelete;
+  final bool canManageUom;
 
   const _ProductCard({
     required this.product,
     required this.onEdit,
     required this.onUnits,
     required this.onDelete,
+    required this.canEdit,
+    required this.canDelete,
+    required this.canManageUom,
   });
-
-  int _toInt(dynamic v) {
-    if (v == null) return 0;
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse(v.toString()) ?? 0;
-  }
 
   double _toDouble(dynamic v) {
     if (v == null) return 0.0;
@@ -1170,9 +800,11 @@ class _ProductCard extends StatelessWidget {
     final code = _toStr(product['product_code']);
     final desc = _toStr(product['item_description']).trim();
     final unitPrice = _toDouble(product['unit_price']);
-    final whStock = _toInt(product['warehouse_stock']);
-    final storeStock = _toInt(product['store_stock']);
-    final unitsSummary = _toStr(product['units_summary']).trim();
+    final uom = _toStr(product['uom']).trim().isEmpty
+        ? 'PCS'
+        : _toStr(product['uom']).trim().toUpperCase();
+
+    final hasAnyAction = canManageUom || canEdit || canDelete;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1203,60 +835,36 @@ class _ProductCard extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _green.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: _green.withOpacity(0.35)),
+                ),
+                child: Text(
+                  uom,
+                  style: TextStyle(color: _green, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
               const Spacer(),
-              _IconBtn(
-                icon: Icons.straighten_rounded,
-                color: _green,
-                tooltip: 'Manage UOM',
-                onTap: onUnits,
-              ),
-              const SizedBox(width: 4),
-              _IconBtn(
-                icon: Icons.edit_rounded,
-                color: _blue,
-                tooltip: 'Edit',
-                onTap: onEdit,
-              ),
-              const SizedBox(width: 4),
-              _IconBtn(
-                icon: Icons.delete_rounded,
-                color: _red,
-                tooltip: 'Delete',
-                onTap: onDelete,
-              ),
+              if (hasAnyAction) ...[
+                if (canManageUom)
+                  _IconBtn(icon: Icons.straighten_rounded, color: _green, tooltip: 'Manage UOM', onTap: onUnits),
+                if (canEdit)
+                  _IconBtn(icon: Icons.edit_rounded, color: _blue, tooltip: 'Edit', onTap: onEdit),
+                if (canDelete)
+                  _IconBtn(icon: Icons.delete_rounded, color: _red, tooltip: 'Delete', onTap: onDelete),
+              ],
             ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            desc,
-            style: TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
+          Text(desc, style: TextStyle(color: _textHi, fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 10),
           Text(
-            '₱${unitPrice.toStringAsFixed(2)}',
+            'SRP: ₱${unitPrice.toStringAsFixed(2)}',
             style: TextStyle(color: _amber, fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: _bg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _border),
-            ),
-            child: Text(
-              'UOM: ${unitsSummary.isEmpty ? 'PCS = 1 PCS' : unitsSummary}',
-              style: TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(child: _StockInfo(label: 'Warehouse', value: whStock)),
-              const SizedBox(width: 12),
-              Expanded(child: _StockInfo(label: 'Store', value: storeStock)),
-            ],
           ),
         ],
       ),
@@ -1292,6 +900,11 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
   }
 
   late final _codeCtrl = TextEditingController(text: _toStr(widget.existing?['product_code']));
+  late final _uomCtrl = TextEditingController(
+    text: _toStr(widget.existing?['uom']).trim().isEmpty
+        ? 'PCS'
+        : _toStr(widget.existing?['uom']).trim().toUpperCase(),
+  );
   late final _descCtrl = TextEditingController(text: _toStr(widget.existing?['item_description']).trim());
   late final _priceCtrl = TextEditingController(
     text: _toDouble(widget.existing?['unit_price']).toStringAsFixed(2),
@@ -1306,6 +919,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
   @override
   void dispose() {
     _codeCtrl.dispose();
+    _uomCtrl.dispose();
     _descCtrl.dispose();
     _priceCtrl.dispose();
     super.dispose();
@@ -1313,6 +927,8 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
+    final uom = _uomCtrl.text.trim().isEmpty ? 'PCS' : _uomCtrl.text.trim().toUpperCase();
 
     setState(() {
       _saving = true;
@@ -1324,6 +940,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
       result = await DBService.instance.updateProduct(
         productCode: _originalCode,
         newProductCode: _codeCtrl.text.trim().toUpperCase(),
+        uom: uom,
         description: _descCtrl.text.trim(),
         unitPrice: double.tryParse(_priceCtrl.text.trim()) ?? 0.0,
         performedBy: widget.currentUserId,
@@ -1331,6 +948,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
     } else {
       result = await DBService.instance.createProduct(
         productCode: _codeCtrl.text.trim().toUpperCase(),
+        uom: uom,
         description: _descCtrl.text.trim(),
         unitPrice: double.tryParse(_priceCtrl.text.trim()) ?? 0.0,
         performedBy: widget.currentUserId,
@@ -1390,14 +1008,22 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
                     ],
                   ),
                   const SizedBox(height: 24),
-                  _Label('Product Code *'),
+                  _Label('Product Code / SKU *'),
                   const SizedBox(height: 6),
                   _Field(
                     controller: _codeCtrl,
                     hint: 'e.g. 20001',
                     icon: Icons.qr_code_rounded,
-                    readOnly: false,
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
+                  const SizedBox(height: 16),
+                  _Label('UOM'),
+                  const SizedBox(height: 6),
+                  _Field(
+                    controller: _uomCtrl,
+                    hint: 'PCS',
+                    icon: Icons.straighten_rounded,
+                    validator: (_) => null,
                   ),
                   const SizedBox(height: 16),
                   _Label('Item Description *'),
@@ -1409,7 +1035,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
                     validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
                   const SizedBox(height: 16),
-                  _Label('Unit Price *'),
+                  _Label('Selling Price / SRP *'),
                   const SizedBox(height: 6),
                   _Field(
                     controller: _priceCtrl,
@@ -1434,12 +1060,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
                         children: [
                           Icon(Icons.error_outline, color: _red, size: 16),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _error!,
-                              style: TextStyle(color: _red, fontSize: 13),
-                            ),
-                          ),
+                          Expanded(child: Text(_error!, style: TextStyle(color: _red, fontSize: 13))),
                         ],
                       ),
                     ),
@@ -1471,10 +1092,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
                               ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
                               : Text(
                             _isEdit ? 'Save Changes' : 'Create Product',
@@ -1494,7 +1112,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
   }
 }
 
-
+// ── Product Units Dialog ──────────────────────────────────────────────────
 class _ProductUnitDraft {
   final TextEditingController unitNameCtrl;
   final TextEditingController barcodeCtrl;
@@ -1508,7 +1126,11 @@ class _ProductUnitDraft {
     required this.isBase,
   })  : unitNameCtrl = TextEditingController(text: unitName),
         barcodeCtrl = TextEditingController(text: barcode),
-        conversionCtrl = TextEditingController(text: conversionQty.toStringAsFixed(conversionQty == conversionQty.roundToDouble() ? 0 : 4));
+        conversionCtrl = TextEditingController(
+          text: conversionQty.toStringAsFixed(
+            conversionQty == conversionQty.roundToDouble() ? 0 : 4,
+          ),
+        );
 
   void dispose() {
     unitNameCtrl.dispose();
@@ -1528,10 +1150,7 @@ class _ProductUnitsDialog extends StatefulWidget {
   final Map<String, dynamic> product;
   final int currentUserId;
 
-  const _ProductUnitsDialog({
-    required this.product,
-    required this.currentUserId,
-  });
+  const _ProductUnitsDialog({required this.product, required this.currentUserId});
 
   @override
   State<_ProductUnitsDialog> createState() => _ProductUnitsDialogState();
@@ -1606,7 +1225,10 @@ class _ProductUnitsDialogState extends State<_ProductUnitsDialog> {
     }
 
     if (_units.isEmpty) {
-      _units.add(_ProductUnitDraft(unitName: 'PCS', barcode: '', conversionQty: 1, isBase: true));
+      final productUom = _toStr(widget.product['uom']).trim().isEmpty
+          ? 'PCS'
+          : _toStr(widget.product['uom']).trim().toUpperCase();
+      _units.add(_ProductUnitDraft(unitName: productUom, barcode: '', conversionQty: 1, isBase: true));
     }
 
     final hasBase = _units.any((u) => u.isBase);
@@ -1722,7 +1344,7 @@ class _ProductUnitsDialogState extends State<_ProductUnitsDialog> {
                       border: Border.all(color: _blue.withOpacity(0.20)),
                     ),
                     child: Text(
-                      'Rule: inventory is always saved as PCS. Example: 3 BOX × 72 = 216 PCS.',
+                      'Rule: product default UOM is PCS if blank. Inventory conversion still saves as PCS.',
                       style: TextStyle(color: _textLo, fontSize: 13),
                     ),
                   ),
@@ -1869,55 +1491,36 @@ class _ProductUnitsDialogState extends State<_ProductUnitsDialog> {
   }
 }
 
-class _StockChip extends StatelessWidget {
-  final int value;
+// ── Small widgets ─────────────────────────────────────────────────────────
+class _PageNavButton extends StatelessWidget {
   final String label;
+  final bool enabled;
+  final VoidCallback onTap;
 
-  const _StockChip({required this.value, required this.label});
+  const _PageNavButton({required this.label, required this.enabled, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final color = value == 0 ? _textLo : _green;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.circle, size: 7, color: color),
-        const SizedBox(width: 4),
-        Text(
-          '$value',
-          style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600),
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: enabled ? onTap : null,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: enabled ? _surface : _surface.withOpacity(0.5),
+          shape: BoxShape.circle,
+          border: Border.all(color: _border),
         ),
-      ],
-    );
-  }
-}
-
-class _StockInfo extends StatelessWidget {
-  final String label;
-  final int value;
-
-  const _StockInfo({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = value == 0 ? _textLo : _green;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: _bg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: _textLo, fontSize: 11)),
-          const SizedBox(height: 2),
-          Text(
-            '$value units',
-            style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w700),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: enabled ? _textHi : _textLo,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1928,11 +1531,7 @@ class _MiniStat extends StatelessWidget {
   final String value;
   final Color color;
 
-  const _MiniStat({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
+  const _MiniStat({required this.label, required this.value, required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -1946,10 +1545,7 @@ class _MiniStat extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            value,
-            style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w700),
-          ),
+          Text(value, style: TextStyle(color: color, fontSize: 16, fontWeight: FontWeight.w700)),
           const SizedBox(width: 6),
           Text(label, style: TextStyle(color: _textLo, fontSize: 12)),
         ],
@@ -1968,7 +1564,7 @@ class _SearchBar extends StatelessWidget {
     return TextField(
       style: TextStyle(color: _textHi, fontSize: 14),
       decoration: InputDecoration(
-        hintText: 'Search code or description…',
+        hintText: 'Search code, UOM, or description…',
         hintStyle: TextStyle(color: _textLo, fontSize: 13),
         prefixIcon: Icon(Icons.search_rounded, color: _textLo, size: 20),
         filled: true,
@@ -2067,10 +1663,7 @@ class _Label extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500),
-    );
+    return Text(text, style: TextStyle(color: _textLo, fontSize: 12, fontWeight: FontWeight.w500));
   }
 }
 
@@ -2080,12 +1673,7 @@ class _IconBtn extends StatelessWidget {
   final String tooltip;
   final VoidCallback onTap;
 
-  const _IconBtn({
-    required this.icon,
-    required this.color,
-    required this.tooltip,
-    required this.onTap,
-  });
+  const _IconBtn({required this.icon, required this.color, required this.tooltip, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -2119,14 +1707,8 @@ class _ConfirmDialog extends StatelessWidget {
     return AlertDialog(
       backgroundColor: _surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      title: Text(
-        title,
-        style: TextStyle(color: _textHi, fontWeight: FontWeight.w700),
-      ),
-      content: Text(
-        message,
-        style: TextStyle(color: _textLo, fontSize: 13),
-      ),
+      title: Text(title, style: TextStyle(color: _textHi, fontWeight: FontWeight.w700)),
+      content: Text(message, style: TextStyle(color: _textLo, fontSize: 13)),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
@@ -2145,79 +1727,12 @@ class _ConfirmDialog extends StatelessWidget {
   }
 }
 
-class _Tab extends StatelessWidget {
-  final String label;
-  final int index, current, badge;
-  final ValueChanged<int> onTap;
-
-  const _Tab({
-    required this.label,
-    required this.index,
-    required this.current,
-    required this.onTap,
-    this.badge = 0,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final active = index == current;
-    return GestureDetector(
-      onTap: () => onTap(index),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? _blue.withOpacity(0.15) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: active ? _blue.withOpacity(0.5) : Colors.transparent,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                color: active ? _blue : _textLo,
-                fontSize: 13,
-                fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-            if (badge > 0) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: _red,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '$badge',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _PageTab extends StatelessWidget {
   final String label;
   final bool active;
   final VoidCallback onTap;
 
-  const _PageTab({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
+  const _PageTab({required this.label, required this.active, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -2247,393 +1762,11 @@ class _PageTab extends StatelessWidget {
   }
 }
 
-class _PendingItemCard extends StatelessWidget {
-  final Map<String, dynamic> item;
-  final VoidCallback onAssigned;
-
-  const _PendingItemCard({
-    required this.item,
-    required this.onAssigned,
-  });
-
-  int _toInt(dynamic v) {
-    if (v == null) return 0;
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    return int.tryParse(v.toString()) ?? 0;
-  }
-
-  double _toDouble(dynamic v) {
-    if (v == null) return 0.0;
-    if (v is double) return v;
-    if (v is num) return v.toDouble();
-    return double.tryParse(v.toString()) ?? 0.0;
-  }
-
-  String _toStr(dynamic v) => v?.toString() ?? '';
-
-  @override
-  Widget build(BuildContext context) {
-    final desc = _toStr(item['item_description']).trim();
-    final price = _toDouble(item['unit_price']);
-    final storeQty = _toInt(item['store_qty']);
-    final whQty = _toInt(item['warehouse_qty']);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: _amber.withOpacity(0.4)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: _amber.withOpacity(0.12),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(Icons.warning_amber_rounded, color: _amber, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  desc.isEmpty ? '(No description)' : desc,
-                  style: TextStyle(color: _textHi, fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Text(
-                      '₱${price.toStringAsFixed(2)}',
-                      style: TextStyle(color: _amber, fontSize: 12),
-                    ),
-                    const SizedBox(width: 12),
-                    Text('WH: $whQty', style: TextStyle(color: _textLo, fontSize: 12)),
-                    const SizedBox(width: 12),
-                    Text('Store: $storeQty', style: TextStyle(color: _textLo, fontSize: 12)),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: _blue,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            ),
-            onPressed: () async {
-              final ok = await showDialog<bool>(
-                context: context,
-                barrierDismissible: false,
-                builder: (_) => _AssignCodeDialog(item: item),
-              );
-              if (ok == true) onAssigned();
-            },
-            child: const Text('Assign Code', style: TextStyle(fontSize: 13)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AssignCodeDialog extends StatefulWidget {
-  final Map<String, dynamic> item;
-  const _AssignCodeDialog({required this.item});
-
-  @override
-  State<_AssignCodeDialog> createState() => _AssignCodeDialogState();
-}
-
-class _AssignCodeDialogState extends State<_AssignCodeDialog> {
-  final _codeCtrl = TextEditingController();
-  bool _saving = false;
-  bool _generating = false;
-  String? _error;
-
-  String _toStr(dynamic v) => v?.toString() ?? '';
-
-  double _toDouble(dynamic v) {
-    if (v == null) return 0.0;
-    if (v is double) return v;
-    if (v is num) return v.toDouble();
-    return double.tryParse(v.toString()) ?? 0.0;
-  }
-
-  @override
-  void dispose() {
-    _codeCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _generateCode() async {
-    setState(() => _generating = true);
-    try {
-      final res = await http.post(
-        Uri.parse(ENV.PENDING_ITEMS_URL),
-        body: {'action': 'generate_code'},
-      );
-      final data = jsonDecode(res.body);
-      if (data['success'] == true) {
-        _codeCtrl.text = data['code'];
-      } else {
-        setState(() => _error = data['message']);
-      }
-    } catch (_) {
-      setState(() => _error = 'Failed to generate code');
-    } finally {
-      setState(() => _generating = false);
-    }
-  }
-
-  Future<void> _assign() async {
-    final code = _codeCtrl.text.trim();
-    if (code.isEmpty) {
-      setState(() => _error = 'Product code is required');
-      return;
-    }
-
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-
-    try {
-      final res = await http.post(
-        Uri.parse(ENV.PENDING_ITEMS_URL),
-        body: {
-          'action': 'assign',
-          'pending_id': _toStr(widget.item['pending_id']),
-          'product_code': code,
-          'description': _toStr(widget.item['item_description']),
-          'price': _toStr(widget.item['unit_price']),
-          'store_qty': _toStr(widget.item['store_qty']),
-          'warehouse_qty': _toStr(widget.item['warehouse_qty']),
-          'store_id': _toStr(widget.item['store_id']),
-          'warehouse_id': _toStr(widget.item['warehouse_id']),
-        },
-      );
-
-      final data = jsonDecode(res.body);
-      if (!mounted) return;
-
-      if (data['success'] == true) {
-        Navigator.of(context).pop(true);
-      } else {
-        setState(() {
-          _saving = false;
-          _error = data['message'];
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _saving = false;
-        _error = 'Failed: $e';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final desc = _toStr(widget.item['item_description']).trim();
-    final price = _toDouble(widget.item['unit_price']);
-
-    return Dialog(
-      backgroundColor: _surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: _amber.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: _amber.withOpacity(0.4)),
-                    ),
-                    child: Icon(Icons.qr_code_rounded, color: _amber, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    'Assign Product Code',
-                    style: TextStyle(color: _textHi, fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: Icon(Icons.close_rounded, color: _textLo),
-                    onPressed: () => Navigator.of(context).pop(false),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: _bg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      desc.isEmpty ? '(No description)' : desc,
-                      style: TextStyle(color: _textHi, fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '₱${price.toStringAsFixed(2)}',
-                      style: TextStyle(color: _amber, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              _Label('Product Code *'),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _codeCtrl,
-                      style: TextStyle(color: _textHi, fontSize: 14),
-                      decoration: InputDecoration(
-                        hintText: 'Type or generate a code',
-                        hintStyle: TextStyle(color: _textLo, fontSize: 13),
-                        prefixIcon: Icon(Icons.qr_code_rounded, color: _textLo, size: 18),
-                        filled: true,
-                        fillColor: Colors.white.withOpacity(0.04),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: _border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: _border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide(color: _blue, width: 1.5),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _teal,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                    ),
-                    onPressed: _generating ? null : _generateCode,
-                    child: _generating
-                        ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                        : const Text('Generate', style: TextStyle(fontSize: 13)),
-                  ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: _red.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: _red.withOpacity(0.3)),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.error_outline, color: _red, size: 15),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: TextStyle(color: _red, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: _border),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-                      child: Text('Cancel', style: TextStyle(color: _textLo)),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _blue,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      onPressed: _saving ? null : _assign,
-                      child: _saving
-                          ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                          : const Text(
-                        'Assign & Import',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ErrorView extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
 
-  const _ErrorView({
-    required this.message,
-    required this.onRetry,
-  });
+  const _ErrorView({required this.message, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
@@ -2645,11 +1778,7 @@ class _ErrorView extends StatelessWidget {
           children: [
             Icon(Icons.cloud_off_rounded, color: _textLo, size: 48),
             const SizedBox(height: 16),
-            Text(
-              message,
-              style: TextStyle(color: _textLo, fontSize: 13),
-              textAlign: TextAlign.center,
-            ),
+            Text(message, style: TextStyle(color: _textLo, fontSize: 13), textAlign: TextAlign.center),
             const SizedBox(height: 20),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(backgroundColor: _blue),

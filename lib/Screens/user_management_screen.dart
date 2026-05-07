@@ -44,6 +44,34 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   int get _currentUserId => (widget.currentUser?['user_id'] as int?) ?? 0;
 
+  List<Map<String, dynamic>> get _permissions {
+    final rawAdmin = widget.currentUser?['admin_modules'];
+    final rawAll = widget.currentUser?['permissions'];
+    final raw = rawAdmin is List ? rawAdmin : rawAll;
+
+    return (raw as List?)
+        ?.map((e) => Map<String, dynamic>.from(e as Map))
+        .toList() ??
+        [];
+  }
+
+  bool hasPermission(String moduleName) {
+    return _permissions.any((p) {
+      final name = p['module_name']?.toString().trim().toUpperCase() ?? '';
+      final canAccess =
+          p['can_access'] == true ||
+              p['can_access'] == 1 ||
+              p['can_access'].toString() == '1';
+
+      return name == moduleName.trim().toUpperCase() && canAccess;
+    });
+  }
+
+  bool get canViewUsers => hasPermission('USER_VIEW');
+  bool get canCreateUsers => hasPermission('USER_CREATE');
+  bool get canEditUsers => hasPermission('USER_EDIT');
+  bool get canDeleteUsers => hasPermission('USER_DELETE');
+
   bool _isWide(BuildContext context) {
     return MediaQuery.of(context).size.width >= 900;
   }
@@ -62,6 +90,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   }
 
   Future<void> _loadUsers() async {
+    if (!canViewUsers) {
+      setState(() {
+        _loading = false;
+        _error = 'You do not have permission to view users.';
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -103,6 +138,11 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   }
 
   Future<void> _toggleActive(Map<String, dynamic> user) async {
+    if (!canEditUsers) {
+      _snack('You do not have permission to edit users.', error: true);
+      return;
+    }
+
     final id = user['user_id'] as int;
     final newState = !(user['is_active'] as bool? ?? true);
 
@@ -125,6 +165,11 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   }
 
   Future<void> _confirmDelete(Map<String, dynamic> user, AppTheme t) async {
+    if (!canDeleteUsers) {
+      _snack('You do not have permission to delete users.', error: true);
+      return;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => _ConfirmDialog(
@@ -156,6 +201,16 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   }
 
   Future<void> _openForm({Map<String, dynamic>? existing}) async {
+    if (existing == null && !canCreateUsers) {
+      _snack('You do not have permission to create users.', error: true);
+      return;
+    }
+
+    if (existing != null && !canEditUsers) {
+      _snack('You do not have permission to edit users.', error: true);
+      return;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -168,9 +223,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       ),
     );
 
-    if (ok == true) {
-      _loadUsers();
-    }
+    if (ok == true) _loadUsers();
   }
 
   void _snack(String msg, {bool error = false}) {
@@ -251,7 +304,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           _HeaderActions(
             t: t,
             onRefresh: _loadUsers,
-            onAdd: () => _openForm(),
+            onAdd: canCreateUsers ? () => _openForm() : null,
           ),
         ],
       )
@@ -262,22 +315,24 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           const SizedBox(height: 14),
           Row(
             children: [
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: t.blue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+              if (canCreateUsers) ...[
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.blue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    onPressed: () => _openForm(),
+                    icon: const Icon(Icons.person_add_rounded, size: 18),
+                    label: const Text('New User'),
                   ),
-                  onPressed: () => _openForm(),
-                  icon: const Icon(Icons.person_add_rounded, size: 18),
-                  label: const Text('New User'),
                 ),
-              ),
-              const SizedBox(width: 10),
+                const SizedBox(width: 10),
+              ],
               _SquareButton(
                 t: t,
                 icon: Icons.refresh_rounded,
@@ -408,6 +463,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     t: t,
                     user: e.value,
                     isLast: e.key == _filtered.length - 1,
+                    canEdit: canEditUsers,
+                    canDelete: canDeleteUsers,
                     onEdit: () => _openForm(existing: e.value),
                     onToggle: () => _toggleActive(e.value),
                     onDelete: () => _confirmDelete(e.value, t),
@@ -442,6 +499,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               (_, i) => _UserCard(
             t: t,
             user: _filtered[i],
+            canEdit: canEditUsers,
+            canDelete: canDeleteUsers,
             onEdit: () => _openForm(existing: _filtered[i]),
             onToggle: () => _toggleActive(_filtered[i]),
             onDelete: () => _confirmDelete(_filtered[i], t),
@@ -460,6 +519,8 @@ class _TableRow extends StatelessWidget {
   final AppTheme t;
   final Map<String, dynamic> user;
   final bool isLast;
+  final bool canEdit;
+  final bool canDelete;
   final VoidCallback onEdit;
   final VoidCallback onToggle;
   final VoidCallback onDelete;
@@ -468,6 +529,8 @@ class _TableRow extends StatelessWidget {
     required this.t,
     required this.user,
     required this.isLast,
+    required this.canEdit,
+    required this.canDelete,
     required this.onEdit,
     required this.onToggle,
     required this.onDelete,
@@ -540,26 +603,29 @@ class _TableRow extends StatelessWidget {
             child: Switch(
               value: isActive,
               activeColor: t.green,
-              onChanged: (_) => onToggle(),
+              onChanged: canEdit ? (_) => onToggle() : null,
             ),
           ),
           SizedBox(
             width: 96,
             child: Row(
               children: [
-                _IconBtn(
-                  icon: Icons.edit_rounded,
-                  color: t.blue,
-                  tooltip: 'Edit',
-                  onTap: onEdit,
-                ),
-                const SizedBox(width: 4),
-                _IconBtn(
-                  icon: Icons.delete_outline_rounded,
-                  color: t.red,
-                  tooltip: 'Delete',
-                  onTap: onDelete,
-                ),
+                if (canEdit) ...[
+                  _IconBtn(
+                    icon: Icons.edit_rounded,
+                    color: t.blue,
+                    tooltip: 'Edit',
+                    onTap: onEdit,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                if (canDelete)
+                  _IconBtn(
+                    icon: Icons.delete_outline_rounded,
+                    color: t.red,
+                    tooltip: 'Delete',
+                    onTap: onDelete,
+                  ),
               ],
             ),
           ),
@@ -575,6 +641,8 @@ class _TableRow extends StatelessWidget {
 class _UserCard extends StatelessWidget {
   final AppTheme t;
   final Map<String, dynamic> user;
+  final bool canEdit;
+  final bool canDelete;
   final VoidCallback onEdit;
   final VoidCallback onToggle;
   final VoidCallback onDelete;
@@ -582,6 +650,8 @@ class _UserCard extends StatelessWidget {
   const _UserCard({
     required this.t,
     required this.user,
+    required this.canEdit,
+    required this.canDelete,
     required this.onEdit,
     required this.onToggle,
     required this.onDelete,
@@ -669,20 +739,22 @@ class _UserCard extends StatelessWidget {
               Switch(
                 value: isActive,
                 activeColor: t.green,
-                onChanged: (_) => onToggle(),
+                onChanged: canEdit ? (_) => onToggle() : null,
               ),
-              _IconBtn(
-                icon: Icons.edit_rounded,
-                color: t.blue,
-                tooltip: 'Edit',
-                onTap: onEdit,
-              ),
-              _IconBtn(
-                icon: Icons.delete_outline_rounded,
-                color: t.red,
-                tooltip: 'Delete',
-                onTap: onDelete,
-              ),
+              if (canEdit)
+                _IconBtn(
+                  icon: Icons.edit_rounded,
+                  color: t.blue,
+                  tooltip: 'Edit',
+                  onTap: onEdit,
+                ),
+              if (canDelete)
+                _IconBtn(
+                  icon: Icons.delete_outline_rounded,
+                  color: t.red,
+                  tooltip: 'Delete',
+                  onTap: onDelete,
+                ),
             ],
           ),
         ],
@@ -1277,7 +1349,7 @@ class _HeaderTitle extends StatelessWidget {
 class _HeaderActions extends StatelessWidget {
   final AppTheme t;
   final VoidCallback onRefresh;
-  final VoidCallback onAdd;
+  final VoidCallback? onAdd;
 
   const _HeaderActions({
     required this.t,
@@ -1290,19 +1362,21 @@ class _HeaderActions extends StatelessWidget {
     return Row(
       children: [
         _SquareButton(t: t, icon: Icons.refresh_rounded, onTap: onRefresh),
-        const SizedBox(width: 8),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: t.blue,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+        if (onAdd != null) ...[
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: t.blue,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
+            onPressed: onAdd,
+            icon: const Icon(Icons.person_add_rounded, size: 18),
+            label: const Text('New User'),
           ),
-          onPressed: onAdd,
-          icon: const Icon(Icons.person_add_rounded, size: 18),
-          label: const Text('New User'),
-        ),
+        ],
       ],
     );
   }

@@ -80,17 +80,34 @@ class DBService {
   }
 
   // ── LOGIN ──────────────────────────────────────────────────────────────
+  Future<DBResult> login({
+    required String username,
+    required String password,
+  }) async {
+    final result = await _post(
+      ENV.LOGIN_URL,
+      {
+        'username': username,
+        'password': password,
+      },
+    );
 
-  Future<DBResult> login({required String username, required String password}) async {
-    final result = await _post(ENV.LOGIN_URL, {'username': username, 'password': password});
-    if (result.success) {
-      return DBResult(
-        success: true,
-        message: result.data?['message'] ?? 'Login successful',
-        data: result.data?['user'] as Map<String, dynamic>?,
-      );
-    }
-    return result;
+    if (!result.success) return result;
+
+    final data = result.data ?? {};
+
+    final userData = data['user'] is Map
+        ? Map<String, dynamic>.from(data['user'])
+        : Map<String, dynamic>.from(data);
+
+    userData.remove('success');
+    userData.remove('message');
+
+    return DBResult(
+      success: true,
+      message: data['message'] ?? 'Login successful',
+      data: userData,
+    );
   }
 
   // ── DASHBOARD ──────────────────────────────────────────────────────────
@@ -227,13 +244,15 @@ class DBService {
     required String productCode,
     required String description,
     required double unitPrice,
-    int    performedBy = 0,
+    required String uom,
+    int performedBy = 0,
   }) =>
       _post(ENV.PRODUCTS_URL, {
-        'product_code':     productCode,
+        'product_code': productCode,
         'item_description': description,
-        'unit_price':       unitPrice,
-        'performed_by':     performedBy,
+        'unit_price': unitPrice,
+        'uom': uom,
+        'performed_by': performedBy,
       });
 
   /// Update an existing product
@@ -242,13 +261,19 @@ class DBService {
     String? newProductCode,
     String? description,
     double? unitPrice,
+    String? uom,
     int performedBy = 0,
   }) =>
       _request('PUT', ENV.PRODUCTS_URL, {
         'product_code': productCode,
-        if (newProductCode != null) 'new_product_code': newProductCode,
-        if (description != null) 'item_description': description,
-        if (unitPrice != null) 'unit_price': unitPrice,
+        if (newProductCode != null)
+          'new_product_code': newProductCode,
+        if (description != null)
+          'item_description': description,
+        if (unitPrice != null)
+          'unit_price': unitPrice,
+        if (uom != null)
+          'uom': uom,
         'performed_by': performedBy,
       });
 
@@ -343,40 +368,42 @@ class DBService {
   Future<DBResult> addInventoryEntry({
     required String target,
     required String productCode,
-    required int    quantity,
-    required double unitPrice,
+    required int quantity,
+    String uom = 'PCS',
+    double? unitPrice,
     int? warehouseId,
     int? storeId,
-    int  performedBy = 0,
+    int performedBy = 0,
   }) =>
-      _post(ENV.INVENTORY_URL, {
-        'target':        target,
-        'product_code':  productCode,
-        'quantity':      quantity,
-        'unit_price':    unitPrice,
+      _request('POST', ENV.INVENTORY_URL, {
+        'target': target,
+        'product_code': productCode,
+        'quantity': quantity,
+        'uom': uom,
+        if (unitPrice != null) 'unit_price': unitPrice,
         if (warehouseId != null) 'warehouse_id': warehouseId,
-        if (storeId     != null) 'store_id':     storeId,
-        'performed_by':  performedBy,
+        if (storeId != null) 'store_id': storeId,
+        'performed_by': performedBy,
       });
-
   /// Update quantity / price of an existing stock entry.
   Future<DBResult> updateInventoryEntry({
     required String target,
     required String productCode,
-    int?    quantity,
+    required int quantity,
+    String uom = 'PCS',
     double? unitPrice,
-    int?    warehouseId,
-    int?    storeId,
-    int     performedBy = 0,
+    int? warehouseId,
+    int? storeId,
+    int performedBy = 0,
   }) =>
       _request('PUT', ENV.INVENTORY_URL, {
-        'target':       target,
+        'target': target,
         'product_code': productCode,
-        if (target == 'warehouse' && quantity  != null) 'quantity':          quantity,
-        if (target == 'store'     && quantity  != null) 'quantity_in_stock': quantity,
-        if (unitPrice   != null) 'unit_price':    unitPrice,
-        if (warehouseId != null) 'warehouse_id':  warehouseId,
-        if (storeId     != null) 'store_id':      storeId,
+        'quantity': quantity,
+        'uom': uom,
+        if (unitPrice != null) 'unit_price': unitPrice,
+        if (warehouseId != null) 'warehouse_id': warehouseId,
+        if (storeId != null) 'store_id': storeId,
         'performed_by': performedBy,
       });
 

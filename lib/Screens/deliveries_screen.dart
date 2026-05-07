@@ -13,6 +13,7 @@ import '../db/DBResult.dart';
 import '../db/env.dart';
 import 'dart:math';
 import '../Utils/app_theme.dart';
+import 'package:excel/excel.dart' as excel;
 // ── Palette ───────────────────────────────────────────────────────────────
 AppTheme get _t     => themeNotifier.theme;
 Color get _bg       => _t.bg;
@@ -144,6 +145,36 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     try { return !kIsWeb && Platform.isWindows; } catch (_) { return false; }
   }
 
+  List<Map<String, dynamic>> get _permissions {
+    final rawAdmin = widget.currentUser?['admin_modules'];
+    final rawAll = widget.currentUser?['permissions'];
+
+    final raw = rawAdmin is List ? rawAdmin : rawAll;
+
+    return (raw as List?)
+        ?.map((e) => Map<String, dynamic>.from(e as Map))
+        .toList() ??
+        [];
+  }
+
+  bool hasPermission(String moduleName) {
+    return _permissions.any((p) {
+      final name = p['module_name']?.toString().trim().toUpperCase() ?? '';
+      final canAccess =
+          p['can_access'] == true ||
+              p['can_access'] == 1 ||
+              p['can_access'].toString() == '1';
+
+      return name == moduleName.trim().toUpperCase() && canAccess;
+    });
+  }
+
+  bool get canViewDeliveries =>
+          hasPermission('DELIVERY_VIEW');
+
+  bool get canExportDeliveries =>
+      hasPermission('DELIVERY_EXPORT');
+
   static const _statuses = ['', 'RECEIVED', 'PENDING', 'CANCELLED'];
 
   @override
@@ -154,7 +185,19 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
   // ── Load ───────────────────────────────────────────────────────────────────
   Future<void> _load({int page = 1}) async {
-    setState(() { _loading = true; _error = null; _page = page; });
+    if (!canViewDeliveries) {
+      setState(() {
+        _loading = false;
+        _error = 'You do not have permission to view deliveries.';
+      });
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+      _page = page;
+    });
 
     final dfStr = _dateFrom != null ? DateFormat('yyyy-MM-dd').format(_dateFrom!) : '';
     final dtStr = _dateTo   != null ? DateFormat('yyyy-MM-dd').format(_dateTo!)   : '';
@@ -242,6 +285,100 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
     ));
   }
 
+  Future<void> _exportAllXlsx() async {
+    if (!canExportDeliveries) return;
+
+    try {
+      final dfStr = _dateFrom != null ? DateFormat('yyyy-MM-dd').format(_dateFrom!) : '';
+      final dtStr = _dateTo != null ? DateFormat('yyyy-MM-dd').format(_dateTo!) : '';
+      final totalPages = (_toInt(_pagination['total_pages'])).clamp(1, 9999);
+
+      final List<Map<String, dynamic>> all = [];
+
+      for (int p = 1; p <= totalPages; p++) {
+        final r = await DBService.instance.fetchDeliveries(
+          poNumber: _searchCtrl.text.trim(),
+          dateFrom: dfStr,
+          dateTo: dtStr,
+          status: _selectedStatus ?? '',
+          warehouseId: _selectedWarehouseId ?? 0,
+          page: p,
+        );
+
+        if (r.success) all.addAll(_toList(r.data?['deliveries']));
+      }
+
+      final excelFile = excel.Excel.createExcel();
+      final sheet = excelFile['Deliveries'];
+
+      sheet.appendRow([
+        excel.TextCellValue
+          ('PO Number'),
+        excel.TextCellValue
+          ('Warehouse'),
+        excel.TextCellValue
+          ('Received By'),
+        excel.TextCellValue
+          ('Delivery Date'),
+        excel.TextCellValue
+          ('Items'),
+        excel.TextCellValue
+          ('Status'),
+        excel.TextCellValue
+          ('Total Amount'),
+      ]);
+
+      for (final d in all) {
+        sheet.appendRow([
+          excel.TextCellValue
+            (d['po_number']?.toString() ?? ''),
+          excel.TextCellValue
+            (d['warehouse_name']?.toString() ?? ''),
+          excel.TextCellValue
+            (d['received_by']?.toString() ?? ''),
+          excel.TextCellValue
+            (d['delivery_date']?.toString() ?? ''),
+          excel.IntCellValue(_toInt(d['item_count'])),
+          excel.TextCellValue
+            (d['status']?.toString() ?? ''),
+          excel.DoubleCellValue(_toDouble(d['total_amount'])),
+        ]);
+      }
+
+      final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
+      final reportsDir = Directory('$userProfile/Documents/PO Reports');
+      if (!await reportsDir.exists()) await reportsDir.create(recursive: true);
+
+      final stamp = DateFormat('MMMdd_yyyy_HHmm').format(DateTime.now());
+      final file = File('${reportsDir.path}/PO_Report_$stamp.xlsx');
+
+      final bytes = excelFile.save();
+      if (bytes == null) throw Exception('Failed to generate XLSX.');
+
+      await file.writeAsBytes(bytes);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('XLSX saved: ${file.path}'),
+          backgroundColor: _green,
+          action: SnackBarAction(
+            label: 'Open',
+            textColor: Colors.white,
+            onPressed: () => OpenFile.open(file.path),
+          ),
+        ),
+      );
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('XLSX export failed: $e'),
+          backgroundColor: _red,
+        ),
+      );
+    }
+  }
   // ── Export ALL filtered deliveries to PDF ────────────────────────────────
   Future<void> _exportAllPdf() async {
     setState(() => _exportingPdf = true);
@@ -592,21 +729,67 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                 style:  TextStyle(color: _textLo, fontSize: 12)),
           ]),
           // Export all button
-          _exportingPdf
-              ?  SizedBox(width: 22, height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2, color: _blue))
-              : ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _blue,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            ),
-            onPressed: _exportAllPdf,
-            icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
-            label: const Text('Export PDF', style: TextStyle(fontSize: 13)),
-          ),
-        ]),
+            if (canExportDeliveries)
+              Row(
+                children: [
+                  _exportingPdf
+                      ? SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: _blue,
+                    ),
+                  )
+                      : ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _blue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                    ),
+                    onPressed: _exportAllPdf,
+                    icon: const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      size: 16,
+                    ),
+                    label: const Text(
+                      'Export PDF',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+
+                  const SizedBox(width: 8),
+
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _green,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                    ),
+                    onPressed: _exportAllXlsx,
+                    icon: const Icon(
+                      Icons.table_chart_rounded,
+                      size: 16,
+                    ),
+                    label: const Text(
+                      'Export XLSX',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
         const SizedBox(height: 16),
         // Stats chips
         if (_stats.isNotEmpty)
@@ -621,6 +804,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                 color: _amber, icon: Icons.payments_rounded),
           ]),
       ]),
+    ])
     );
   }
 

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'dart:io';
+import 'dart:convert';
 import '../db/DBResult.dart';
 import '../Utils/app_theme.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
+import '../DB/env.dart';
 
 // ── Palette ───────────────────────────────────────────────────────────────
 AppTheme get _t => themeNotifier.theme;
@@ -57,6 +61,7 @@ class _InventoryScreenState extends State<InventoryScreen>
   String _searchWarehouse = '';
   String _searchStore = '';
 
+
   int? _selectedWarehouseId;
   int? _selectedStoreId;
 
@@ -78,6 +83,58 @@ class _InventoryScreenState extends State<InventoryScreen>
 
   int get _currentUserId => toInt(widget.currentUser?['user_id']);
 
+  // ── Permissions ─────────────────────────────────────────────────────────
+  List<Map<String, dynamic>> get _permissions {
+    final rawAdmin = widget.currentUser?['admin_modules'];
+    final rawAll = widget.currentUser?['permissions'];
+    final raw = rawAdmin is List ? rawAdmin : rawAll;
+
+    return (raw as List?)
+        ?.map((e) => Map<String, dynamic>.from(e as Map))
+        .toList() ??
+        [];
+  }
+
+  bool hasPermission(String moduleName) {
+    return _permissions.any((p) {
+      final name = p['module_name']?.toString().trim().toUpperCase() ?? '';
+      final canAccess =
+          p['can_access'] == true ||
+              p['can_access'] == 1 ||
+              p['can_access'].toString() == '1';
+
+      return name == moduleName.trim().toUpperCase() && canAccess;
+    });
+  }
+
+  bool get canViewInventory =>
+      hasPermission('INVENTORY_VIEW') ;
+
+  bool get canAddWarehouseStock =>
+      hasPermission('WAREHOUSE_STOCK_ADD');
+
+  bool get canImportWarehouseStock =>
+      hasPermission('WAREHOUSE_STOCK_IMPORT');
+
+  bool get canEditWarehouseStock =>
+      hasPermission('WAREHOUSE_STOCK_EDIT');
+
+  bool get canDeleteWarehouseStock =>
+      hasPermission('WAREHOUSE_STOCK_DELETE');
+
+  bool get canAddStoreStock =>
+      hasPermission('STORE_STOCK_ADD');
+
+  bool get canImportStoreStock =>
+      hasPermission('STORE_STOCK_IMPORT');
+
+  bool get canEditStoreStock =>
+      hasPermission('STORE_STOCK_EDIT');
+
+  bool get canDeleteStoreStock =>
+      hasPermission('STORE_STOCK_DELETE');
+
+
   @override
   void initState() {
     super.initState();
@@ -91,6 +148,14 @@ class _InventoryScreenState extends State<InventoryScreen>
   }
 
   Future<void> _load() async {
+    if (!canViewInventory) {
+      setState(() {
+        _loading = false;
+        _error = 'You do not have permission to view inventory.';
+      });
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
@@ -231,6 +296,36 @@ class _InventoryScreenState extends State<InventoryScreen>
     required String target,
     Map<String, dynamic>? existing,
   }) async {
+    final isWarehouse = target == 'warehouse';
+
+    if (existing == null) {
+      final allowed = isWarehouse
+          ? canAddWarehouseStock
+          : canAddStoreStock;
+
+      if (!allowed) {
+        _snack(
+          'You do not have permission to add ${isWarehouse ? 'warehouse' : 'store'} stock.',
+          error: true,
+        );
+        return;
+      }
+    }
+
+    if (existing != null) {
+      final allowed = isWarehouse
+          ? canEditWarehouseStock
+          : canEditStoreStock;
+
+      if (!allowed) {
+        _snack(
+          'You do not have permission to edit ${isWarehouse ? 'warehouse' : 'store'} stock.',
+          error: true,
+        );
+        return;
+      }
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -242,14 +337,29 @@ class _InventoryScreenState extends State<InventoryScreen>
         currentUserId: _currentUserId,
       ),
     );
+
     if (ok == true) _load();
   }
 
-  // ── Delete ──────────────────────────────────────────────────────────────
+// ── Delete ──────────────────────────────────────────────────────────────
   Future<void> _confirmDelete({
     required String target,
     required Map<String, dynamic> item,
   }) async {
+    final isWarehouse = target == 'warehouse';
+
+    final allowed = isWarehouse
+        ? canDeleteWarehouseStock
+        : canDeleteStoreStock;
+
+    if (!allowed) {
+      _snack(
+        'You do not have permission to delete ${isWarehouse ? 'warehouse' : 'store'} stock.',
+        error: true,
+      );
+      return;
+    }
+
     final code = toStr(item['product_code']);
     final desc = toStr(item['item_description']).trim();
 
@@ -258,11 +368,12 @@ class _InventoryScreenState extends State<InventoryScreen>
       builder: (_) => _ConfirmDialog(
         title: 'Remove Stock Entry',
         message:
-        'Remove "$desc" ($code) from ${target == 'warehouse' ? 'warehouse' : 'store'} inventory?',
+        'Remove "$desc" ($code) from ${isWarehouse ? 'warehouse' : 'store'} inventory?',
         confirmLabel: 'Remove',
         confirmColor: _red,
       ),
     );
+
     if (ok != true || !mounted) return;
 
     final result = await DBService.instance.deleteInventoryEntry(
@@ -272,14 +383,16 @@ class _InventoryScreenState extends State<InventoryScreen>
       storeId: item['store_id'] == null ? null : toInt(item['store_id']),
       performedBy: _currentUserId,
     );
+
     if (!mounted) return;
 
     if (result.success) {
       setState(() {
-        if (target == 'warehouse') {
+        if (isWarehouse) {
           _warehouse.removeWhere((r) =>
           toStr(r['product_code']) == code &&
               toInt(r['warehouse_id']) == toInt(item['warehouse_id']));
+
           if (_warehousePage > _warehouseTotalPages) {
             _warehousePage = _warehouseTotalPages;
           }
@@ -287,15 +400,212 @@ class _InventoryScreenState extends State<InventoryScreen>
           _store.removeWhere((r) =>
           toStr(r['product_code']) == code &&
               toInt(r['store_id']) == toInt(item['store_id']));
+
           if (_storePage > _storeTotalPages) {
             _storePage = _storeTotalPages;
           }
         }
       });
+
       _snack('Stock entry removed');
     } else {
       _snack(result.message, error: true);
     }
+  }
+
+  Future<void> _importWarehouseInventory() async {
+    if (!canImportWarehouseStock) {
+      _snack('You do not have permission to import warehouse stock.', error: true);
+      return;
+    }
+
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'xlsx'],
+        withData: kIsWeb,
+      );
+
+      if (result == null || result.files.isEmpty) return;
+
+      final file = result.files.single;
+
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse(ENV.IMPORT_WAREHOUSE_INVENTORY_URL),
+      );
+
+      if (kIsWeb) {
+        final bytes = file.bytes;
+        if (bytes == null) {
+          _snack('Unable to read file.', error: true);
+          return;
+        }
+
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: file.name,
+          ),
+        );
+      } else {
+        final path = file.path;
+        if (path == null || path.isEmpty) {
+          _snack('Invalid file path.', error: true);
+          return;
+        }
+
+        request.files.add(await http.MultipartFile.fromPath('file', path));
+      }
+
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+
+      if (!mounted) return;
+
+      final data = _decodeImportResponse(response.body);
+
+      if (response.statusCode == 200 && data['success'] == true) {
+        final inserted = toInt(data['inserted']);
+        final updated = toInt(data['updated']);
+        final skipped = toInt(data['skipped']);
+        final errors = (data['errors'] as List?) ?? [];
+
+        _snack(
+          'Warehouse import done: $inserted inserted, $updated updated, $skipped skipped.',
+        );
+
+        await _load();
+
+        if (errors.isNotEmpty && mounted) {
+          _showImportErrors('Warehouse Import Result', errors);
+        }
+      } else {
+        _snack(data['message']?.toString() ?? 'Warehouse import failed.', error: true);
+      }
+    } catch (e) {
+      _snack('Import failed: $e', error: true);
+    }
+  }
+
+  Future<void> _importStoreInventory() async {
+    if (!canImportStoreStock) {
+      _snack('You do not have permission to import store stock.', error: true);
+      return;
+    }
+
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'xlsx'],
+        withData: kIsWeb,
+      );
+
+      if (result == null || result.files.isEmpty) return;
+
+      final file = result.files.single;
+
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse(ENV.IMPORT_STORE_INVENTORY_URL),
+      );
+
+      if (kIsWeb) {
+        final bytes = file.bytes;
+        if (bytes == null) {
+          _snack('Unable to read file.', error: true);
+          return;
+        }
+
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: file.name,
+          ),
+        );
+      } else {
+        final path = file.path;
+        if (path == null || path.isEmpty) {
+          _snack('Invalid file path.', error: true);
+          return;
+        }
+
+        request.files.add(await http.MultipartFile.fromPath('file', path));
+      }
+
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+
+      if (!mounted) return;
+
+      final data = _decodeImportResponse(response.body);
+
+      if (response.statusCode == 200 && data['success'] == true) {
+        final inserted = toInt(data['inserted']);
+        final updated = toInt(data['updated']);
+        final skipped = toInt(data['skipped']);
+        final errors = (data['errors'] as List?) ?? [];
+
+        _snack(
+          'Store import done: $inserted inserted, $updated updated, $skipped skipped.',
+        );
+
+        await _load();
+
+        if (errors.isNotEmpty && mounted) {
+          _showImportErrors('Store Import Result', errors);
+        }
+      } else {
+        _snack(data['message']?.toString() ?? 'Store import failed.', error: true);
+      }
+    } catch (e) {
+      _snack('Import failed: $e', error: true);
+    }
+  }
+
+  Map<String, dynamic> _decodeImportResponse(String body) {
+    try {
+      if (body.trim().isEmpty) return {};
+      final decoded = jsonDecode(body);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  void _showImportErrors(String title, List errors) {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: _surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text(
+          title,
+          style: TextStyle(
+            color: _textHi,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Text(
+              errors.map((e) => e.toString()).join('\n'),
+              style: TextStyle(color: _textLo, fontSize: 13),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text('Close', style: TextStyle(color: _blue)),
+          ),
+        ],
+      ),
+    );
   }
 
   // ── Build ───────────────────────────────────────────────────────────────
@@ -338,6 +648,8 @@ class _InventoryScreenState extends State<InventoryScreen>
                   onAdd: () => _openForm(target: 'warehouse'),
                   onEdit: (item) => _openForm(target: 'warehouse', existing: item),
                   onDelete: (item) => _confirmDelete(target: 'warehouse', item: item),
+                  canImportWarehouseStock: canImportWarehouseStock,
+                  onImportWarehouse: _importWarehouseInventory,
                   onRefresh: _load,
                   selectedWarehouseId: _selectedWarehouseId,
                   warehouses: _warehouses,
@@ -371,6 +683,8 @@ class _InventoryScreenState extends State<InventoryScreen>
                   onAdd: () => _openForm(target: 'store'),
                   onEdit: (item) => _openForm(target: 'store', existing: item),
                   onDelete: (item) => _confirmDelete(target: 'store', item: item),
+                  canImportStoreStock: canImportStoreStock,
+                  onImportStore: _importStoreInventory,
                   onRefresh: _load,
                   selectedStoreId: _selectedStoreId,
                   stores: _stores,
@@ -567,6 +881,8 @@ class _WarehouseTab extends StatelessWidget {
   final ValueChanged<String> onSearch;
   final RefreshCallback onAdd, onRefresh;
   final ValueChanged<Map<String, dynamic>> onEdit, onDelete;
+  final bool canImportWarehouseStock;
+  final VoidCallback onImportWarehouse;
   final int? selectedWarehouseId;
   final List<Map<String, dynamic>> warehouses;
   final ValueChanged<int?> onWarehouseFilter;
@@ -589,6 +905,8 @@ class _WarehouseTab extends StatelessWidget {
     required this.onRefresh,
     required this.onEdit,
     required this.onDelete,
+    required this.canImportWarehouseStock,
+    required this.onImportWarehouse,
     required this.onWarehouseFilter,
     required this.filteredCount,
     required this.currentPage,
@@ -640,16 +958,34 @@ class _WarehouseTab extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: _teal,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+            Row(
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _teal,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add Stock'),
                 ),
-              ),
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Stock'),
+                const SizedBox(width: 8),
+                if (canImportWarehouseStock)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _teal,
+                      side: BorderSide(color: _teal.withOpacity(0.4)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: onImportWarehouse,
+                    icon: const Icon(Icons.upload_file_rounded, size: 18),
+                    label: const Text('Import'),
+                  ),
+              ],
             ),
           ],
         ),
@@ -684,7 +1020,7 @@ class _WarehouseTab extends StatelessWidget {
             ...warehouses.map(
                   (w) => DropdownMenuItem(
                 value: toInt(w['warehouse_id']),
-                    child: Text(toStr(w['warehouse_name'])),
+                child: Text(toStr(w['warehouse_name'])),
               ),
             ),
           ],
@@ -861,6 +1197,8 @@ class _StoreTab extends StatelessWidget {
   final ValueChanged<String> onSearch;
   final RefreshCallback onAdd, onRefresh;
   final ValueChanged<Map<String, dynamic>> onEdit, onDelete;
+  final bool canImportStoreStock;
+  final VoidCallback onImportStore;
   final int? selectedStoreId;
   final List<Map<String, dynamic>> stores;
   final ValueChanged<int?> onStoreFilter;
@@ -883,6 +1221,8 @@ class _StoreTab extends StatelessWidget {
     required this.onRefresh,
     required this.onEdit,
     required this.onDelete,
+    required this.canImportStoreStock,
+    required this.onImportStore,
     required this.onStoreFilter,
     required this.filteredCount,
     required this.currentPage,
@@ -934,16 +1274,34 @@ class _StoreTab extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: _green,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+            Row(
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _green,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add Stock'),
                 ),
-              ),
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Stock'),
+                const SizedBox(width: 8),
+                if (canImportStoreStock)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _green,
+                      side: BorderSide(color: _green.withOpacity(0.4)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: onImportStore,
+                    icon: const Icon(Icons.upload_file_rounded, size: 18),
+                    label: const Text('Import'),
+                  ),
+              ],
             ),
           ],
         ),
@@ -978,10 +1336,10 @@ class _StoreTab extends StatelessWidget {
             ...stores.map(
                   (s) => DropdownMenuItem(
                 value: toInt(s['store_id']),
-                    child: Text(
-                      '${toStr(s['store_name'])} - ${toStr(s['store_address'])}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                child: Text(
+                  '${toStr(s['store_name'])} - ${toStr(s['store_address'])}',
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ],
@@ -1643,6 +2001,10 @@ class _StockFormDialog extends StatefulWidget {
 
 class _StockFormDialogState extends State<_StockFormDialog> {
   final _formKey = GlobalKey<FormState>();
+  String _selectedUom = 'PCS';
+  List<Map<String, dynamic>> _uomList = [
+    {'unit_name': 'PCS', 'conversion_qty': 1}
+  ];
 
   late final _codeCtrl =
   TextEditingController(text: toStr(widget.existing?['product_code']));
@@ -1717,6 +2079,7 @@ class _StockFormDialogState extends State<_StockFormDialog> {
         target: widget.target,
         productCode: code,
         quantity: qty,
+        uom: _selectedUom,
         unitPrice: price,
         warehouseId: _isWH ? _warehouseId : null,
         storeId: _isWH ? null : _storeId,
@@ -1727,6 +2090,7 @@ class _StockFormDialogState extends State<_StockFormDialog> {
         target: widget.target,
         productCode: code,
         quantity: qty,
+        uom: _selectedUom,
         unitPrice: price,
         warehouseId: _isWH ? _warehouseId : null,
         storeId: _isWH ? null : _storeId,
@@ -1878,9 +2242,7 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                               keyType: TextInputType.number,
                               validator: (v) {
                                 if (v == null || v.trim().isEmpty) return 'Required';
-                                if (int.tryParse(v.trim()) == null) {
-                                  return 'Must be a whole number';
-                                }
+                                if (int.tryParse(v.trim()) == null) return 'Must be a whole number';
                                 if (int.parse(v.trim()) < 0) return 'Cannot be negative';
                                 return null;
                               },
@@ -1893,25 +2255,44 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const _Label('Unit Price (₱) *'),
+                            const _Label('UOM *'),
                             const SizedBox(height: 6),
-                            _Field(
-                              controller: _priceCtrl,
-                              hint: '0.00',
-                              icon: Icons.attach_money_rounded,
-                              keyType:
-                              const TextInputType.numberWithOptions(decimal: true),
-                              validator: (v) {
-                                if (v == null || v.trim().isEmpty) return 'Required';
-                                if (double.tryParse(v.trim()) == null) return 'Invalid price';
-                                if (double.parse(v.trim()) < 0) return 'Cannot be negative';
-                                return null;
+                            _dropdown<String>(
+                              value: _selectedUom,
+                              items: _uomList.map((u) {
+                                final name = toStr(u['unit_name']).toUpperCase();
+                                final conv = toDouble(u['conversion_qty']);
+
+                                return DropdownMenuItem<String>(
+                                  value: name,
+                                  child: Text('$name = ${conv.toStringAsFixed(0)} PCS'),
+                                );
+                              }).toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setState(() => _selectedUom = v);
+                                }
                               },
                             ),
                           ],
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 16),
+                  const _Label('Unit Price (₱) *'),
+                  const SizedBox(height: 6),
+                  _Field(
+                    controller: _priceCtrl,
+                    hint: '0.00',
+                    icon: Icons.attach_money_rounded,
+                    keyType: const TextInputType.numberWithOptions(decimal: true),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Required';
+                      if (double.tryParse(v.trim()) == null) return 'Invalid price';
+                      if (double.parse(v.trim()) < 0) return 'Cannot be negative';
+                      return null;
+                    },
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 14),
