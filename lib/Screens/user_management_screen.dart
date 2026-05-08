@@ -38,6 +38,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   List<Map<String, dynamic>> _roles = [];
   List<Map<String, dynamic>> _modules = [];
   List<Map<String, dynamic>> _stores = [];
+  List<Map<String, dynamic>> _warehouses = [];
 
   String _searchQuery = '';
   String _roleFilter = 'all';
@@ -114,6 +115,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         _roles = _toList(result.data?['roles']);
         _modules = _toList(result.data?['modules']);
         _stores = _toList(result.data?['stores']);
+        _warehouses = _toList(result.data?['warehouses']);
       } else {
         _error = result.message;
       }
@@ -219,6 +221,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         roles: _roles,
         modules: _modules,
         stores: _stores,
+        warehouses: _warehouses,
         currentUserId: _currentUserId,
       ),
     );
@@ -771,6 +774,7 @@ class _UserFormDialog extends StatefulWidget {
   final List<Map<String, dynamic>> roles;
   final List<Map<String, dynamic>> modules;
   final List<Map<String, dynamic>> stores;
+  final List<Map<String, dynamic>> warehouses;
   final int currentUserId;
 
   const _UserFormDialog({
@@ -778,6 +782,7 @@ class _UserFormDialog extends StatefulWidget {
     required this.roles,
     required this.modules,
     required this.stores,
+    required this.warehouses,
     required this.currentUserId,
   });
 
@@ -795,6 +800,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
 
   int? _selectedRoleId;
   int? _selectedStoreId;
+  int? _selectedWarehouseId;
 
   Map<int, bool> _perms = {};
 
@@ -817,6 +823,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
 
     _selectedRoleId = e?['role_id'] as int?;
     _selectedStoreId = e?['store_id'] as int?;
+    _selectedWarehouseId = e?['warehouse_id'] as int?;
 
     if (e != null) {
       final rawPerms = e['permissions'] as List? ?? [];
@@ -875,6 +882,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         email: _email.text.trim(),
         roleId: _selectedRoleId,
         storeId: _selectedStoreId,
+        warehouseId: _selectedWarehouseId,
         permissions: permsList,
         performedBy: widget.currentUserId,
       );
@@ -885,6 +893,7 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         fullName: _fullName.text.trim(),
         email: _email.text.trim(),
         storeId: _selectedStoreId,
+        warehouseId: _selectedWarehouseId,
         roleId: _selectedRoleId!,
         permissions: permsList,
         performedBy: widget.currentUserId,
@@ -1075,12 +1084,24 @@ class _UserFormDialogState extends State<_UserFormDialog> {
                 ],
 
                 wide
-                    ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                    ? Column(
                   children: [
-                    Expanded(child: _roleDropdown(t)),
-                    const SizedBox(width: 12),
-                    Expanded(child: _storeDropdown(t)),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: _roleDropdown(t)),
+                        const SizedBox(width: 12),
+                        Expanded(child: _storeDropdown(t)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(child: _warehouseDropdown(t)),
+                        const SizedBox(width: 12),
+                        const Expanded(child: SizedBox()),
+                      ],
+                    ),
                   ],
                 )
                     : Column(
@@ -1088,6 +1109,8 @@ class _UserFormDialogState extends State<_UserFormDialog> {
                     _roleDropdown(t),
                     const SizedBox(height: 12),
                     _storeDropdown(t),
+                    const SizedBox(height: 12),
+                    _warehouseDropdown(t),
                   ],
                 ),
 
@@ -1250,6 +1273,28 @@ class _UserFormDialogState extends State<_UserFormDialog> {
         }),
       ],
       onChanged: (v) => setState(() => _selectedStoreId = v),
+    );
+  }
+
+  Widget _warehouseDropdown(AppTheme t) {
+    return _ThemedDropdown<int?>(
+      t: t,
+      label: 'Assigned Warehouse',
+      icon: Icons.warehouse_rounded,
+      value: _selectedWarehouseId,
+      items: [
+        const DropdownMenuItem<int?>(
+          value: null,
+          child: Text('None'),
+        ),
+        ...widget.warehouses.map((w) {
+          return DropdownMenuItem<int?>(
+            value: w['warehouse_id'] as int,
+            child: Text(w['warehouse_name'] as String? ?? ''),
+          );
+        }),
+      ],
+      onChanged: (v) => setState(() => _selectedWarehouseId = v),
     );
   }
 
@@ -1554,70 +1599,355 @@ class _PermissionDropdownPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final granted = perms.values.where((v) => v).length;
+    final grantedIds = perms.entries.where((e) => e.value).map((e) => e.key).toSet();
+    final grantedModules = modules.where((m) => grantedIds.contains(m['module_id'])).toList();
 
-    return Theme(
-      data: Theme.of(context).copyWith(
-        dividerColor: Colors.transparent,
-        checkboxTheme: CheckboxThemeData(
-          fillColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return t.blue;
-            return Colors.transparent;
-          }),
-          checkColor: WidgetStateProperty.all(Colors.white),
-          side: BorderSide(color: t.border),
-        ),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.border),
       ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: t.bg,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: t.border),
-        ),
-        child: ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          iconColor: t.textHi,
-          collapsedIconColor: t.textLo,
-          title: Text(
-            'Module Permissions',
-            style: TextStyle(
-              color: t.textHi,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Text(
-            '$granted / ${modules.length} modules allowed',
-            style: TextStyle(color: t.textLo, fontSize: 12),
-          ),
-          children: modules.map((m) {
-            final id = m['module_id'] as int;
-            final name = m['module_name'] as String? ?? '';
-            final checked = perms[id] ?? false;
-
-            return CheckboxListTile(
-              value: checked,
-              dense: true,
-              activeColor: t.blue,
-              checkColor: Colors.white,
-              title: Text(
-                name,
-                style: TextStyle(color: t.textHi, fontSize: 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.apps_rounded, color: t.textLo, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Module Permissions',
+                  style: TextStyle(
+                    color: t.textHi,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-              controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (v) {
-                perms[id] = v ?? false;
-                onChanged();
-              },
-            );
-          }).toList(),
-        ),
+              Text(
+                '${grantedModules.length} / ${modules.length}',
+                style: TextStyle(color: t.textLo, fontSize: 12),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 10),
+
+          if (grantedModules.isEmpty)
+            Text(
+              'No modules selected',
+              style: TextStyle(color: t.textLo, fontSize: 12),
+            )
+          else
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: grantedModules.take(8).map((m) {
+                return Chip(
+                  label: Text(
+                    m['module_name']?.toString() ?? '',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  backgroundColor: t.blue.withOpacity(0.10),
+                  side: BorderSide(color: t.blue.withOpacity(0.25)),
+                  labelStyle: TextStyle(color: t.blue),
+                );
+              }).toList()
+                ..addAll(
+                  grantedModules.length > 8
+                      ? [
+                    Chip(
+                      label: Text(
+                        '+${grantedModules.length - 8} more',
+                        style: TextStyle(fontSize: 11, color: t.textLo),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: t.surface,
+                      side: BorderSide(color: t.border),
+                    )
+                  ]
+                      : [],
+                ),
+            ),
+
+          const SizedBox(height: 12),
+
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: t.blue,
+                    side: BorderSide(color: t.blue.withOpacity(0.35)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: const Text('Search / Manage Modules'),
+                  onPressed: () async {
+                    await showDialog(
+                      context: context,
+                      builder: (_) => _ModulePermissionPickerDialog(
+                        t: t,
+                        modules: modules,
+                        perms: perms,
+                        onChanged: onChanged,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 }
 
+class _ModulePermissionPickerDialog extends StatefulWidget {
+  final AppTheme t;
+  final List<Map<String, dynamic>> modules;
+  final Map<int, bool> perms;
+  final VoidCallback onChanged;
+
+  const _ModulePermissionPickerDialog({
+    required this.t,
+    required this.modules,
+    required this.perms,
+    required this.onChanged,
+  });
+
+  @override
+  State<_ModulePermissionPickerDialog> createState() =>
+      _ModulePermissionPickerDialogState();
+}
+
+class _ModulePermissionPickerDialogState
+    extends State<_ModulePermissionPickerDialog> {
+  String _query = '';
+  bool _showSelectedOnly = false;
+
+  List<Map<String, dynamic>> get _filtered {
+    final q = _query.trim().toLowerCase();
+
+    return widget.modules.where((m) {
+      final id = m['module_id'] as int;
+      final name = m['module_name']?.toString().toLowerCase() ?? '';
+      final selected = widget.perms[id] ?? false;
+
+      if (_showSelectedOnly && !selected) return false;
+      return q.isEmpty || name.contains(q);
+    }).toList();
+  }
+
+  void _setAll(bool value) {
+    for (final m in _filtered) {
+      final id = m['module_id'] as int;
+      widget.perms[id] = value;
+    }
+    widget.onChanged();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.t;
+    final selectedCount = widget.perms.values.where((v) => v).length;
+
+    return Dialog(
+      backgroundColor: t.surface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 620),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.apps_rounded, color: t.blue),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Select Modules',
+                      style: TextStyle(
+                        color: t.textHi,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(Icons.close_rounded, color: t.textLo),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 12),
+
+              TextField(
+                autofocus: true,
+                style: TextStyle(color: t.textHi, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: 'Search module name...',
+                  hintStyle: TextStyle(color: t.textLo, fontSize: 13),
+                  prefixIcon: Icon(Icons.search_rounded, color: t.textLo),
+                  filled: true,
+                  fillColor: t.bg,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: t.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: t.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: t.blue, width: 1.5),
+                  ),
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+
+              const SizedBox(height: 10),
+
+              Row(
+                children: [
+                  Text(
+                    '$selectedCount selected',
+                    style: TextStyle(color: t.textLo, fontSize: 12),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _showSelectedOnly = !_showSelectedOnly;
+                    }),
+                    child: Text(
+                      _showSelectedOnly ? 'Show All' : 'Selected Only',
+                      style: TextStyle(color: t.blue),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _setAll(true),
+                    child: Text('Allow Filtered', style: TextStyle(color: t.green)),
+                  ),
+                  TextButton(
+                    onPressed: () => _setAll(false),
+                    child: Text('Clear Filtered', style: TextStyle(color: t.red)),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 8),
+
+              Expanded(
+                child: _filtered.isEmpty
+                    ? Center(
+                  child: Text(
+                    'No modules found',
+                    style: TextStyle(color: t.textLo),
+                  ),
+                )
+                    : GridView.builder(
+                  itemCount: _filtered.length,
+                  gridDelegate:
+                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 260,
+                    mainAxisExtent: 52,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
+                  itemBuilder: (_, i) {
+                    final m = _filtered[i];
+                    final id = m['module_id'] as int;
+                    final name = m['module_name']?.toString() ?? '';
+                    final checked = widget.perms[id] ?? false;
+
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        widget.perms[id] = !checked;
+                        widget.onChanged();
+                        setState(() {});
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: checked
+                              ? t.blue.withOpacity(0.10)
+                              : t.bg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: checked
+                                ? t.blue.withOpacity(0.45)
+                                : t.border,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Checkbox(
+                              value: checked,
+                              activeColor: t.blue,
+                              checkColor: Colors.white,
+                              onChanged: (v) {
+                                widget.perms[id] = v ?? false;
+                                widget.onChanged();
+                                setState(() {});
+                              },
+                            ),
+                            Expanded(
+                              child: Text(
+                                name,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: t.textHi,
+                                  fontSize: 12,
+                                  fontWeight: checked
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: t.blue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Done'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 class _Avatar extends StatelessWidget {
   final String initials;
   final Color color;

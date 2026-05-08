@@ -153,46 +153,57 @@ class DBService {
 
   /// Create a new user
   /// permissions = [{'module_id': int, 'can_access': bool}, ...]
+  // Add warehouseId to your existing DBService createUser and updateUser methods.
+// Keep your ENV.USERS_URL / _request names the same as your project.
+
   Future<DBResult> createUser({
     required String username,
     required String password,
     required String fullName,
-    required String email,
-    required int roleId,
+    String? email,
     int? storeId,
+    int? warehouseId,
+    required int roleId,
     required List<Map<String, dynamic>> permissions,
     int performedBy = 0,
   }) =>
-      _post(ENV.USERS_URL, {
+      _request('POST', ENV.USERS_URL, {
         'username': username,
         'password': password,
         'full_name': fullName,
-        'email': email,
+        'email': email ?? '',
         'role_id': roleId,
-        if (storeId != null) 'store_id': storeId,
+        'store_id': storeId,
+        'warehouse_id': warehouseId,
+        'assigned_store_ids': storeId == null ? [] : [storeId],
+        'assigned_warehouse_ids': warehouseId == null ? [] : [warehouseId],
         'permissions': permissions,
         'performed_by': performedBy,
       });
 
-  /// Update existing user
   Future<DBResult> updateUser({
     required int userId,
-    String? fullName,
+    required String fullName,
     String? email,
     int? roleId,
     int? storeId,
-    List<Map<String, dynamic>>? permissions,
+    int? warehouseId,
+    required List<Map<String, dynamic>> permissions,
     int performedBy = 0,
   }) =>
       _request('PUT', ENV.USERS_URL, {
         'user_id': userId,
-        if (fullName != null) 'full_name': fullName,
-        if (email != null) 'email': email,
-        if (roleId != null) 'role_id': roleId,
-        if (storeId != null) 'store_id': storeId,
-        if (permissions != null) 'permissions': permissions,
+        'full_name': fullName,
+        'email': email ?? '',
+        'role_id': roleId,
+        'store_id': storeId,
+        'warehouse_id': warehouseId,
+        'assigned_store_ids': storeId == null ? [] : [storeId],
+        'assigned_warehouse_ids': warehouseId == null ? [] : [warehouseId],
+        'permissions': permissions,
         'performed_by': performedBy,
       });
+
 
   /// Activate or deactivate a user
   Future<DBResult> toggleUserActive({
@@ -362,6 +373,8 @@ class DBService {
       return DBResult(success: false, message: 'Inventory error: $e');
     }
   }
+
+
 
   /// Add (or upsert) a stock entry.
   /// [target] = 'warehouse' or 'store'

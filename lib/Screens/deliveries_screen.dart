@@ -52,6 +52,35 @@ int _toInt(dynamic v) {
 List<Map<String, dynamic>> _toList(dynamic v) =>
     (v as List?)?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ?? [];
 
+String _cleanItemName(dynamic value) {
+  var text = value?.toString() ?? '-';
+
+  text = text
+      .replaceAll('️', '')
+      .replaceAll('–', '-')
+      .replaceAll('—', '-')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  // Cut marketing text after dash, even if no space:
+  // "FITA Crackers 600g- Mas Pinasarap" -> "FITA Crackers 600g"
+  text = text.replaceFirst(RegExp(r'\s*-\s+.*$'), '').trim();
+
+  final cutPatterns = [
+    RegExp(r'\s+!\s*.*$'),
+    RegExp(r'\s+is the\s+.*$', caseSensitive: false),
+    RegExp(r'\s+perfect for\s+.*$', caseSensitive: false),
+    RegExp(r'\s+great for\s+.*$', caseSensitive: false),
+    RegExp(r'\s+ideal for\s+.*$', caseSensitive: false),
+    RegExp(r'\s+by\s+.*$', caseSensitive: false),
+  ];
+
+  for (final pattern in cutPatterns) {
+    text = text.replaceFirst(pattern, '').trim();
+  }
+
+  return text;
+}
 // =============================================================================
 // API Extension on DBService
 // =============================================================================
@@ -287,12 +316,10 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
   Future<void> _exportAllXlsx() async {
     if (!canExportDeliveries) return;
-
     try {
       final dfStr = _dateFrom != null ? DateFormat('yyyy-MM-dd').format(_dateFrom!) : '';
       final dtStr = _dateTo != null ? DateFormat('yyyy-MM-dd').format(_dateTo!) : '';
       final totalPages = (_toInt(_pagination['total_pages'])).clamp(1, 9999);
-
       final List<Map<String, dynamic>> all = [];
 
       for (int p = 1; p <= totalPages; p++) {
@@ -304,64 +331,314 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
           warehouseId: _selectedWarehouseId ?? 0,
           page: p,
         );
-
         if (r.success) all.addAll(_toList(r.data?['deliveries']));
       }
 
-      final excelFile = excel.Excel.createExcel();
-      final sheet = excelFile['Deliveries'];
-
-      sheet.appendRow([
-        excel.TextCellValue
-          ('PO Number'),
-        excel.TextCellValue
-          ('Warehouse'),
-        excel.TextCellValue
-          ('Received By'),
-        excel.TextCellValue
-          ('Delivery Date'),
-        excel.TextCellValue
-          ('Items'),
-        excel.TextCellValue
-          ('Status'),
-        excel.TextCellValue
-          ('Total Amount'),
-      ]);
-
-      for (final d in all) {
-        sheet.appendRow([
-          excel.TextCellValue
-            (d['po_number']?.toString() ?? ''),
-          excel.TextCellValue
-            (d['warehouse_name']?.toString() ?? ''),
-          excel.TextCellValue
-            (d['received_by']?.toString() ?? ''),
-          excel.TextCellValue
-            (d['delivery_date']?.toString() ?? ''),
-          excel.IntCellValue(_toInt(d['item_count'])),
-          excel.TextCellValue
-            (d['status']?.toString() ?? ''),
-          excel.DoubleCellValue(_toDouble(d['total_amount'])),
-        ]);
+      if (all.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No data to export.'), backgroundColor: _red),
+        );
+        return;
       }
 
+      final excelFile = excel.Excel.createExcel();
+      excelFile.rename('Sheet1', 'Deliveries');
+      final sheet = excelFile['Deliveries'];
+
+      // ── Column widths ──────────────────────────────────────────────
+      sheet.setColumnWidth(0, 20); // PO Number
+      sheet.setColumnWidth(1, 28); // Warehouse
+      sheet.setColumnWidth(2, 22); // Received By
+      sheet.setColumnWidth(3, 26); // Delivery Date
+      sheet.setColumnWidth(4, 14); // No. of Items
+      sheet.setColumnWidth(5, 14); // Status
+      sheet.setColumnWidth(6, 22); // Total Amount
+
+      // ── Styles ────────────────────────────────────────────────────
+      final titleStyle = excel.CellStyle(
+        bold: true,
+        fontSize: 16,
+        fontColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final subtitleStyle = excel.CellStyle(
+        fontSize: 11,
+        fontColorHex: excel.ExcelColor.fromHexString('#44546A'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final metaStyle = excel.CellStyle(
+        fontSize: 9,
+        fontColorHex: excel.ExcelColor.fromHexString('#808080'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final headerStyle = excel.CellStyle(
+        bold: true,
+        fontSize: 11,
+        fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+        textWrapping: excel.TextWrapping.WrapText,
+        leftBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Thin,
+          borderColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        ),
+        rightBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Thin,
+          borderColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        ),
+      );
+
+      final rowStyleNormal = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Left,
+        verticalAlign: excel.VerticalAlign.Center,
+        bottomBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Hair,
+          borderColorHex: excel.ExcelColor.fromHexString('#B8CCE4'),
+        ),
+      );
+
+      final rowStyleAlt = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+        horizontalAlign: excel.HorizontalAlign.Left,
+        verticalAlign: excel.VerticalAlign.Center,
+        bottomBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Hair,
+          borderColorHex: excel.ExcelColor.fromHexString('#B8CCE4'),
+        ),
+      );
+
+      final numStyleNormal = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Right,
+        verticalAlign: excel.VerticalAlign.Center,
+        bottomBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Hair,
+          borderColorHex: excel.ExcelColor.fromHexString('#B8CCE4'),
+        ),
+      );
+
+      final numStyleAlt = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+        horizontalAlign: excel.HorizontalAlign.Right,
+        verticalAlign: excel.VerticalAlign.Center,
+        bottomBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Hair,
+          borderColorHex: excel.ExcelColor.fromHexString('#B8CCE4'),
+        ),
+      );
+
+      final centerStyleNormal = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+        bottomBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Hair,
+          borderColorHex: excel.ExcelColor.fromHexString('#B8CCE4'),
+        ),
+      );
+
+      final centerStyleAlt = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+        bottomBorder: excel.Border(
+          borderStyle: excel.BorderStyle.Hair,
+          borderColorHex: excel.ExcelColor.fromHexString('#B8CCE4'),
+        ),
+      );
+
+      final totalLabelStyle = excel.CellStyle(
+        bold: true,
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+        fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Left,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final totalValueStyle = excel.CellStyle(
+        bold: true,
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+        fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Right,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final totalCenterStyle = excel.CellStyle(
+        bold: true,
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+        fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      // ── Title block ───────────────────────────────────────────────
+
+      // Row 0 — Company name (merge A1:G1)
+      sheet.merge(
+        excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
+        excel.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: 0),
+      );
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0))
+        ..value = excel.TextCellValue("THREE E'S TOYS")
+        ..cellStyle = titleStyle;
+      sheet.setRowHeight(0, 30);
+
+      // Row 1 — Report subtitle (merge A2:G2)
+      sheet.merge(
+        excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1),
+        excel.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: 1),
+      );
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1))
+        ..value = excel.TextCellValue('Incoming Deliveries Report')
+        ..cellStyle = subtitleStyle;
+      sheet.setRowHeight(1, 22);
+
+      // Row 2 — Generated on (merge A3:G3)
+      sheet.merge(
+        excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 2),
+        excel.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: 2),
+      );
+      final genOn = DateFormat('MMMM d, yyyy  hh:mm a').format(DateTime.now());
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 2))
+        ..value = excel.TextCellValue('Generated on: $genOn')
+        ..cellStyle = metaStyle;
+      sheet.setRowHeight(2, 18);
+
+      // Row 3 — blank spacer
+      sheet.setRowHeight(3, 10);
+
+      // ── Header row (row 4) ────────────────────────────────────────
+      const headers = [
+        'Purchase Order No.',
+        'Warehouse / Location',
+        'Received By',
+        'Delivery Date & Time',
+        'No. of Items',
+        'Status',
+        'Total Amount (PHP)',
+      ];
+
+      for (int i = 0; i < headers.length; i++) {
+        sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 4))
+          ..value = excel.TextCellValue(headers[i])
+          ..cellStyle = headerStyle;
+      }
+      sheet.setRowHeight(4, 36);
+
+      // ── Data rows (starting row 5) ────────────────────────────────
+      double grandTotal = 0;
+
+      for (int idx = 0; idx < all.length; idx++) {
+        final d = all[idx];
+        final isAlt = idx.isOdd;
+        final rowIdx = idx + 5;
+        final rs = isAlt ? rowStyleAlt : rowStyleNormal;
+        final ns = isAlt ? numStyleAlt : numStyleNormal;
+        final cs = isAlt ? centerStyleAlt : centerStyleNormal;
+
+        final dateStr = d['delivery_date']?.toString() ?? '';
+        String formattedDate = dateStr;
+        try {
+          formattedDate = _dtFmt.format(DateTime.parse(dateStr));
+        } catch (_) {}
+
+        final amount = _toDouble(d['total_amount']);
+        grandTotal += amount;
+
+        // Text columns
+        final textCols = [
+          d['po_number']?.toString() ?? '',
+          d['warehouse_name']?.toString() ?? '',
+          d['received_by']?.toString() ?? '',
+          formattedDate,
+        ];
+
+        for (int c = 0; c < textCols.length; c++) {
+          sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: c, rowIndex: rowIdx))
+            ..value = excel.TextCellValue(textCols[c])
+            ..cellStyle = rs;
+        }
+
+        // No. of Items — centered
+        sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: rowIdx))
+          ..value = excel.IntCellValue(_toInt(d['item_count']))
+          ..cellStyle = cs;
+
+        // Status — centered
+        sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: rowIdx))
+          ..value = excel.TextCellValue(d['status']?.toString() ?? '')
+          ..cellStyle = cs;
+
+        // Total Amount — right aligned
+        sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: rowIdx))
+          ..value = excel.DoubleCellValue(amount)
+          ..cellStyle = ns;
+
+        sheet.setRowHeight(rowIdx, 20);
+      }
+
+      // ── Grand total row ───────────────────────────────────────────
+      final totalRowIdx = all.length + 5;
+
+      // Merge columns 0–3 for "GRAND TOTAL" label
+      sheet.merge(
+        excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: totalRowIdx),
+        excel.CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: totalRowIdx),
+      );
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: totalRowIdx))
+        ..value = excel.TextCellValue('GRAND TOTAL')
+        ..cellStyle = totalLabelStyle;
+
+      // No. of deliveries — centered
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: totalRowIdx))
+        ..value = excel.IntCellValue(all.length)
+        ..cellStyle = totalCenterStyle;
+
+      // Blank status cell
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: totalRowIdx))
+        ..value = excel.TextCellValue('')
+        ..cellStyle = totalLabelStyle;
+
+      // Grand total amount
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: totalRowIdx))
+        ..value = excel.DoubleCellValue(grandTotal)
+        ..cellStyle = totalValueStyle;
+
+      sheet.setRowHeight(totalRowIdx, 24);
+
+      // ── Save ──────────────────────────────────────────────────────
       final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
       final reportsDir = Directory('$userProfile/Documents/PO Reports');
       if (!await reportsDir.exists()) await reportsDir.create(recursive: true);
 
       final stamp = DateFormat('MMMdd_yyyy_HHmm').format(DateTime.now());
       final file = File('${reportsDir.path}/PO_Report_$stamp.xlsx');
-
       final bytes = excelFile.save();
       if (bytes == null) throw Exception('Failed to generate XLSX.');
-
       await file.writeAsBytes(bytes);
 
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('XLSX saved: ${file.path}'),
+          content: Text('Excel saved (${all.length} rows): ${file.path}'),
           backgroundColor: _green,
           action: SnackBarAction(
             label: 'Open',
@@ -371,6 +648,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
         ),
       );
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('XLSX export failed: $e'),
@@ -414,267 +692,239 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
 
   // ── Build summary PDF ─────────────────────────────────────────────────────
   Future<String> _buildSummaryPdf(List<Map<String, dynamic>> rows) async {
-    final pdf  = pw.Document();
-    final now  = DateTime.now();
-    final dateLabel = _dateFrom != null && _dateTo != null
-        ? '${_dateFmt.format(_dateFrom!)} – ${_dateFmt.format(_dateTo!)}'
-        : _dateFrom != null ? 'From ${_dateFmt.format(_dateFrom!)}'
-        : _dateTo   != null ? 'Up to ${_dateFmt.format(_dateTo!)}'
-        : 'All Dates';
+    final pdf = pw.Document();
+    final now = DateTime.now();
 
-    final statusLabel = (_selectedStatus?.isNotEmpty == true)
-        ? _selectedStatus! : 'All Statuses';
+    final grandTotal =
+    rows.fold<double>(0, (s, r) => s + _toDouble(r['total_amount']));
 
-    final grandTotal = rows.fold<double>(0, (s, r) => s + _toDouble(r['total_amount']));
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
 
-    // ── Colors ──────────────────────────────────────────────────────────────
-    const headerBg  = PdfColor.fromInt(0xFF1A73E8);   // brand blue
-    const altRow    = PdfColor.fromInt(0xFFF0F4FF);   // light blue tint
-    const white     = PdfColors.white;
-    const black     = PdfColors.black;
-    const darkGrey  = PdfColor.fromInt(0xFF333333);
-    const medGrey   = PdfColor.fromInt(0xFF777777);
-    const greenAccent = PdfColor.fromInt(0xFF34A853);
+        build: (ctx) {
+          final widgets = <pw.Widget>[];
 
-    pdf.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 36, vertical: 32),
-      header: (ctx) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          // ── Top banner ──────────────────────────────────────────────────
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            decoration: const pw.BoxDecoration(
-              color: headerBg,
-              borderRadius: pw.BorderRadius.all(pw.Radius.circular(8)),
-            ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          // OUTER BORDER
+          widgets.add(
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
               children: [
-                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text("Three E's Toys",
-                      style: pw.TextStyle(color: white, fontSize: 18,
-                          fontWeight: pw.FontWeight.bold)),
-                  pw.SizedBox(height: 2),
-                  pw.Text('Incoming Deliveries Report',
-                      style: pw.TextStyle(color: PdfColor.fromInt(0xFFBBD4FF), fontSize: 11)),
-                ]),
-                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                  pw.Text('Generated on', style: pw.TextStyle(color: PdfColor.fromInt(0xFFBBD4FF), fontSize: 9)),
-                  pw.Text(DateFormat('MMMM d, yyyy  hh:mm a').format(now),
-                      style: pw.TextStyle(color: white, fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                ]),
-              ],
-            ),
-          ),
-          pw.SizedBox(height: 10),
-
-          // ── Table header ─────────────────────────────────────────────────
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: const pw.BoxDecoration(
-              color: PdfColor.fromInt(0xFF0D47A1), // darker blue for table head
-              borderRadius: pw.BorderRadius.all(pw.Radius.circular(4)),
-            ),
-            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Expanded(flex: 2, child: _pdfHeaderCell('Purchase\nOrder No.')),
-              pw.Expanded(flex: 2, child: _pdfHeaderCell('Warehouse /\nLocation')),
-              pw.Expanded(flex: 2, child: _pdfHeaderCell('Received\nBy')),
-              pw.Expanded(flex: 2, child: _pdfHeaderCell('Delivery\nDate & Time')),
-              pw.Expanded(flex: 1, child: _pdfHeaderCell('No. of\nItems', align: pw.TextAlign.center)),
-              pw.Expanded(flex: 2, child: _pdfHeaderCell('Total\nAmount (PHP)', align: pw.TextAlign.right)),
-            ]),
-          ),
-        ],
-      ),
-
-      footer: (ctx) => pw.Column(children: [
-        pw.Divider(color: medGrey, thickness: 0.5),
-        pw.SizedBox(height: 4),
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Text("Three E's Toys – Confidential",
-              style: pw.TextStyle(color: medGrey, fontSize: 8)),
-          pw.Text('Page ${ctx.pageNumber} of ${ctx.pagesCount}',
-              style: pw.TextStyle(color: medGrey, fontSize: 8)),
-        ]),
-      ]),
-
-      build: (ctx) {
-        if (rows.isEmpty) {
-          return [
-            pw.SizedBox(height: 40),
-            pw.Center(
-              child: pw.Text('No deliveries found for the selected filters.',
-                  style: pw.TextStyle(color: medGrey, fontSize: 12)),
-            ),
-          ];
-        }
-
-        final List<pw.Widget> tableRows = [];
-        for (int i = 0; i < rows.length; i++) {
-          final d     = rows[i];
-          final isAlt = i.isOdd;
-
-          final dateStr = (d['delivery_date'] as String? ?? '');
-          String formattedDate = dateStr;
-          try { formattedDate = _dtFmt.format(DateTime.parse(dateStr)); } catch (_) {}
-
-          // ── PO summary row ──────────────────────────────────────────────
-          tableRows.add(pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: pw.BoxDecoration(
-              color: isAlt ? altRow : white,
-              border: const pw.Border(
-                bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFDDDDDD), width: 0.5),
-              ),
-            ),
-            child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Expanded(flex: 2, child: pw.Text(d['po_number'] as String? ?? '-',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
-                      color: PdfColor.fromInt(0xFF1A73E8)))),
-              pw.Expanded(flex: 2, child: pw.Text(d['warehouse_name'] as String? ?? '-',
-                  style: const pw.TextStyle(fontSize: 9, color: darkGrey))),
-              pw.Expanded(flex: 2, child: pw.Text(d['received_by'] as String? ?? '-',
-                  style: const pw.TextStyle(fontSize: 9, color: darkGrey))),
-              pw.Expanded(flex: 2, child: pw.Text(formattedDate,
-                  style: const pw.TextStyle(fontSize: 8, color: medGrey))),
-              pw.Expanded(flex: 1, child: pw.Text('${_toInt(d['item_count'])}',
-                  textAlign: pw.TextAlign.center,
-                  style: const pw.TextStyle(fontSize: 9, color: darkGrey))),
-              pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(_toDouble(d['total_amount']))}',
-                  textAlign: pw.TextAlign.right,
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
-                      color: darkGrey))),
-            ]),
-          ));
-
-          // ── Item breakdown sub-table ─────────────────────────────────────
-          final rawItems = _toList(d['items']);
-          if (rawItems.isNotEmpty) {
-            // Sub-header
-            tableRows.add(pw.Container(
-              margin: const pw.EdgeInsets.only(left: 16),
-              padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF3C4A6E)),
-              child: pw.Row(children: [
-                pw.Expanded(flex: 2, child: pw.Text('Product Code',
-                    style: pw.TextStyle(color: white, fontSize: 7, fontWeight: pw.FontWeight.bold))),
-                pw.Expanded(flex: 5, child: pw.Text('Item Description',
-                    style: pw.TextStyle(color: white, fontSize: 7, fontWeight: pw.FontWeight.bold))),
-                pw.Expanded(flex: 1, child: pw.Text('Qty',
-                    textAlign: pw.TextAlign.center,
-                    style: pw.TextStyle(color: white, fontSize: 7, fontWeight: pw.FontWeight.bold))),
-                pw.Expanded(flex: 2, child: pw.Text('Unit Price',
-                    textAlign: pw.TextAlign.right,
-                    style: pw.TextStyle(color: white, fontSize: 7, fontWeight: pw.FontWeight.bold))),
-                pw.Expanded(flex: 2, child: pw.Text('Subtotal (PHP)',
-                    textAlign: pw.TextAlign.right,
-                    style: pw.TextStyle(color: white, fontSize: 7, fontWeight: pw.FontWeight.bold))),
-              ]),
-            ));
-
-            // Item rows
-            for (int j = 0; j < rawItems.length; j++) {
-              final it = rawItems[j];
-              final isItemAlt = j.isOdd;
-              tableRows.add(pw.Container(
-                margin: const pw.EdgeInsets.only(left: 16),
-                padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: pw.BoxDecoration(
-                  color: isItemAlt
-                      ? const PdfColor.fromInt(0xFFE8EDFF)
-                      : const PdfColor.fromInt(0xFFF5F7FF),
-                  border: const pw.Border(
-                    bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFCCCCCC), width: 0.3),
+                  // HEADER
+                // REPLACE the entire header pw.Row(...) with this:
+                pw.Center(
+                  child: pw.Column(
+                    children: [
+                      pw.Text(
+                        "THREE E'S TOYS",
+                        textAlign: pw.TextAlign.center,
+                        style: pw.TextStyle(
+                          fontSize: 24,
+                          fontWeight: pw.FontWeight.bold,
+                          color: PdfColors.black,
+                        ),
+                      ),
+                      pw.SizedBox(height: 4),
+                      pw.Text(
+                        'Incoming Deliveries Report',
+                        textAlign: pw.TextAlign.center,
+                        style: const pw.TextStyle(
+                          fontSize: 14,
+                          color: PdfColors.black,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: pw.Row(children: [
-                  pw.Expanded(flex: 2, child: pw.Text(it['product_code'] as String? ?? '-',
-                      style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold,
-                          color: PdfColor.fromInt(0xFF1A73E8)))),
-                  pw.Expanded(flex: 5, child: pw.Text(it['item_description'] as String? ?? '-',
-                      style: const pw.TextStyle(fontSize: 8, color: darkGrey))),
-                  pw.Expanded(flex: 1, child: pw.Text('${_toInt(it['quantity'])}',
-                      textAlign: pw.TextAlign.center,
-                      style: const pw.TextStyle(fontSize: 8, color: darkGrey))),
-                  pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(_toDouble(it['unit_price']))}',
-                      textAlign: pw.TextAlign.right,
-                      style: const pw.TextStyle(fontSize: 8, color: medGrey))),
-                  pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(_toDouble(it['subtotal']))}',
-                      textAlign: pw.TextAlign.right,
-                      style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold,
-                          color: darkGrey))),
-                ]),
-              ));
-            }
+                pw.Align(
+                  alignment: pw.Alignment.topRight,
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text('Generated on', style: const pw.TextStyle(fontSize: 9)),
+                      pw.SizedBox(height: 3),
+                      pw.Text(
+                        DateFormat('MMMM d, yyyy  hh:mm a').format(now),
+                        style: const pw.TextStyle(fontSize: 9),
+                      ),
+                    ],
+                  ),
+                ),
 
-            // PO subtotal bar
-            final poSubTotal = rawItems.fold<double>(0, (s, it) => s + _toDouble(it['subtotal']));
-            tableRows.add(pw.Container(
-              margin: const pw.EdgeInsets.only(left: 16, bottom: 6),
-              padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF1A73E8)),
-              child: pw.Row(children: [
-                pw.Expanded(flex: 10, child: pw.Text('PO Subtotal',
-                    style: pw.TextStyle(color: white, fontSize: 8,
-                        fontWeight: pw.FontWeight.bold))),
-                pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(poSubTotal)}',
-                    textAlign: pw.TextAlign.right,
-                    style: pw.TextStyle(color: white, fontSize: 8,
-                        fontWeight: pw.FontWeight.bold))),
-              ]),
-            ));
-          }
-        }
+                  pw.SizedBox(height: 24),
 
-        // Grand total footer
-        tableRows.add(pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: const pw.BoxDecoration(
-            color: PdfColor.fromInt(0xFF0D47A1),
-            borderRadius: pw.BorderRadius.only(
-                bottomLeft: pw.Radius.circular(4), bottomRight: pw.Radius.circular(4)),
-          ),
-          child: pw.Row(children: [
-            pw.Expanded(flex: 2, child: pw.Text('GRAND TOTAL',
-                style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: white))),
-            pw.Expanded(flex: 2, child: pw.Text('')),
-            pw.Expanded(flex: 2, child: pw.Text('')),
-            pw.Expanded(flex: 2, child: pw.Text('')),
-            pw.Expanded(flex: 1, child: pw.Text('${rows.length}',
-                textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: white))),
-            pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(grandTotal)}',
-                textAlign: pw.TextAlign.right,
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: white))),
-          ]),
-        ));
+                  // TABLE
+                  pw.Table(
+                    border: pw.TableBorder.all(
+                      color: PdfColors.black,
+                      width: 0.7,
+                    ),
+                    columnWidths: const {
+                      0: pw.FlexColumnWidth(1.6),
+                      1: pw.FlexColumnWidth(2.2),
+                      2: pw.FlexColumnWidth(1.8),
+                      3: pw.FlexColumnWidth(2.5),
+                      4: pw.FlexColumnWidth(1.1),
+                      5: pw.FlexColumnWidth(1.8),
+                    },
+                    children: [
+                      pw.TableRow(
+                        children: [
+                          _pdfHeaderCell('Purchase\nOrder No.'),
+                          _pdfHeaderCell('Warehouse /\nLocation'),
+                          _pdfHeaderCell('Received\nBy'),
+                          _pdfHeaderCell('Delivery\nDate & Time'),
+                          _pdfHeaderCell('No. of\nItems',
+                              align: pw.TextAlign.center),
+                          _pdfHeaderCell('Total\nAmount (PHP)',
+                              align: pw.TextAlign.right),
+                        ],
+                      ),
 
-        return tableRows;
-      },
-    ));
+                      ...rows.map((d) {
+                        final dateStr = d['delivery_date']?.toString() ?? '';
+                        String formattedDate = dateStr;
+
+                        try {
+                          formattedDate =
+                              _dtFmt.format(DateTime.parse(dateStr));
+                        } catch (_) {}
+
+                        return pw.TableRow(
+                          children: [
+                            _pdfBodyCell(d['po_number']?.toString() ?? '-'),
+                            _pdfBodyCell(d['warehouse_name']?.toString() ?? '-'),
+                            _pdfBodyCell(d['received_by']?.toString() ?? '-'),
+                            _pdfBodyCell(formattedDate),
+                            _pdfBodyCell(
+                              '${_toInt(d['item_count'])}',
+                              align: pw.TextAlign.center,
+                            ),
+                            _pdfBodyCell(
+                              'PHP ${_peso.format(_toDouble(d['total_amount']))}',
+                              align: pw.TextAlign.right,
+                            ),
+                          ],
+                        );
+                      }),
+
+                    ],  // ← closes pw.Table's children
+                  ),    // ← closes pw.Table
+
+                      pw.Container(
+                        decoration: pw.BoxDecoration(
+                          border: pw.Border(
+                            left: const pw.BorderSide(color: PdfColors.black, width: 0.7),
+                            right: const pw.BorderSide(color: PdfColors.black, width: 0.7),
+                            bottom: const pw.BorderSide(color: PdfColors.black, width: 0.7),
+                          ),
+                        ),
+                        child: pw.Row(
+                          children: [
+                            // Merged cell spanning columns 0-3
+                            pw.Expanded(
+                              flex: 1 + 2 + 2 + 3, // sum of flex values: 1.6+2.2+1.8+2.5 → use int approximation
+                              child: pw.Container(
+                                padding: const pw.EdgeInsets.all(8),
+                                child: pw.Text(
+                                  'GRAND TOTAL',
+                                  style: pw.TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: pw.FontWeight.bold,
+                                    color: PdfColors.black,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // Right border before "No. of Items"
+                            pw.Container(width: 0.7, color: PdfColors.black),
+                            // No. of Items cell
+                            pw.Expanded(
+                              flex: 1, // matches column 4 flex 1.1
+                              child: pw.Container(
+                                padding: const pw.EdgeInsets.all(8),
+                                child: pw.Text(
+                                  '${rows.length}',
+                                  textAlign: pw.TextAlign.center,
+                                  style: pw.TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: pw.FontWeight.bold,
+                                    color: PdfColors.black,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // Right border before "Total Amount"
+                            pw.Container(width: 0.7, color: PdfColors.black),
+                            // Total Amount cell
+                            pw.Expanded(
+                              flex: 2, // matches column 5 flex 1.8
+                              child: pw.Container(
+                                padding: const pw.EdgeInsets.all(8),
+                                child: pw.Text(
+                                  'PHP ${_peso.format(grandTotal)}',
+                                  textAlign: pw.TextAlign.right,
+                                  style: pw.TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: pw.FontWeight.bold,
+                                    color: PdfColors.black,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+          );
+
+          return widgets;
+        },
+      ),
+    );
 
     final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
     final reportsDir = Directory('$userProfile/Documents/PO Reports');
-    if (!await reportsDir.exists()) await reportsDir.create(recursive: true);
+
+    if (!await reportsDir.exists()) {
+      await reportsDir.create(recursive: true);
+    }
 
     String fileName;
     if (rows.length == 1) {
-      final po = (rows.first['po_number'] as String? ?? 'PO').replaceAll('/', '_');
+      final po = (rows.first['po_number'] as String? ?? 'PO')
+          .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
       fileName = '$po.pdf';
     } else {
-      final stamp = _dateFrom != null && _dateTo != null
-          ? '${DateFormat('MMMdd_yyyy').format(_dateFrom!)}-${DateFormat('MMMdd_yyyy').format(_dateTo!)}'
-          : DateFormat('MMMdd_yyyy').format(now);
+      final stamp = DateFormat('MMMdd_yyyy').format(now);
       fileName = 'PO_Report_$stamp.pdf';
     }
 
     final file = File('${reportsDir.path}/$fileName');
     await file.writeAsBytes(await pdf.save());
+
     return file.path;
   }
-
+  pw.Widget _pdfBodyCell(
+      String text, {
+        pw.TextAlign align = pw.TextAlign.left,
+        bool bold = false,
+      }) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(8),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          fontSize: 9,
+          color: PdfColors.black,
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        ),
+      ),
+    );
+  }
   pw.Widget _pdfChip(String label, String value, PdfColor bg, PdfColor fg) =>
       pw.Container(
         padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -690,12 +940,21 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
         ])),
       );
 
+// Fix 1: _pdfHeaderCell needs a Container with black background and padding
   pw.Widget _pdfHeaderCell(String text, {pw.TextAlign align = pw.TextAlign.left}) =>
-      pw.Text(text,
+      pw.Container(
+        color: PdfColors.black,
+        padding: const pw.EdgeInsets.all(8),
+        child: pw.Text(
+          text,
           textAlign: align,
           style: pw.TextStyle(
-              color: PdfColors.white, fontSize: 8, fontWeight: pw.FontWeight.bold));
-
+            color: PdfColors.white,
+            fontSize: 8,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+      );
   // ── UI ─────────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
@@ -784,7 +1043,7 @@ class _DeliveriesScreenState extends State<DeliveriesScreen> {
                       size: 16,
                     ),
                     label: const Text(
-                      'Export XLSX',
+                      'Export EXCEL',
                       style: TextStyle(fontSize: 13),
                     ),
                   ),
@@ -1117,7 +1376,22 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('PDF failed: $e'), backgroundColor: _red,
+          content: Text('PDF failed: $e'),
+          backgroundColor: _red,
+        ));
+      }
+    }
+  }
+
+  Future<void> _exportDetailXlsx() async {
+    try {
+      final path = await _buildDetailXlsx();
+      if (mounted) widget.onPdfSaved(path);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Excel failed: $e'),
+          backgroundColor: _red,
         ));
       }
     }
@@ -1127,178 +1401,452 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
     final pdf = pw.Document();
     final now = DateTime.now();
 
-    const headerBg   = PdfColor.fromInt(0xFF1A73E8);
-    const altRow     = PdfColor.fromInt(0xFFF0F4FF);
-    const white      = PdfColors.white;
-    const darkGrey   = PdfColor.fromInt(0xFF333333);
-    const medGrey    = PdfColor.fromInt(0xFF777777);
-    const greenAccent= PdfColor.fromInt(0xFF34A853);
+    final poNum = _detail['po_number'] as String? ?? '-';
+    final wh = _detail['warehouse_name'] as String? ?? '-';
+    final recvBy = _detail['received_by'] as String? ?? '-';
+    final status = (_detail['status'] as String? ?? '').toUpperCase();
+    final dateRaw = _detail['delivery_date'] as String? ?? '';
 
-    final poNum   = _detail['po_number']      as String? ?? '-';
-    final wh      = _detail['warehouse_name'] as String? ?? '-';
-    final recvBy  = _detail['received_by']    as String? ?? '-';
-    final status  = (_detail['status']        as String? ?? '').toUpperCase();
-    final dateRaw = _detail['delivery_date']  as String? ?? '';
     String dateLabel = dateRaw;
-    try { dateLabel = _dtFmt.format(DateTime.parse(dateRaw)); } catch (_) {}
+    try {
+      dateLabel = _dtFmt.format(DateTime.parse(dateRaw));
+    } catch (_) {}
 
-    final total = _items.fold<double>(0, (s, it) => s + _toDouble(it['subtotal']));
+    final total = _items.fold<double>(
+      0,
+          (s, it) => s + _toDouble(it['subtotal']),
+    );
 
-    pdf.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.symmetric(horizontal: 36, vertical: 32),
-      header: (ctx) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [
-          // Banner
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            decoration: const pw.BoxDecoration(
-              color: headerBg,
-              borderRadius: pw.BorderRadius.all(pw.Radius.circular(8)),
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        build: (ctx) => [
+          pw.Center(
+            child: pw.Column(
+              children: [
+                pw.Text(
+                  "THREE E'S TOYS",
+                  style: pw.TextStyle(
+                    fontSize: 24,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.black,
+                  ),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  'Delivery Receipt',
+                  style: const pw.TextStyle(
+                    fontSize: 14,
+                    color: PdfColors.black,
+                  ),
+                ),
+              ],
             ),
-            child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-              pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                pw.Text("Three E's Toys",
-                    style: pw.TextStyle(color: white, fontSize: 18, fontWeight: pw.FontWeight.bold)),
-                pw.SizedBox(height: 2),
-                pw.Text('Delivery Receipt',
-                    style: pw.TextStyle(color: PdfColor.fromInt(0xFFBBD4FF), fontSize: 11)),
-              ]),
-              pw.Text(poNum,
-                  style: pw.TextStyle(color: white, fontSize: 20, fontWeight: pw.FontWeight.bold)),
-            ]),
           ),
-          pw.SizedBox(height: 12),
 
-          // Meta info grid
-          pw.Row(children: [
-            _detailMeta('Warehouse / Location', wh, darkGrey),
-            pw.SizedBox(width: 12),
-            _detailMeta('Received By', recvBy, darkGrey),
-            pw.SizedBox(width: 12),
-            _detailMeta('Delivery Date & Time', dateLabel, darkGrey),
-            pw.SizedBox(width: 12),
-            _detailMeta('Status', status, status == 'RECEIVED' ? greenAccent : medGrey),
-          ]),
-          pw.SizedBox(height: 14),
-
-          // Items table header
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: const pw.BoxDecoration(
-              color: PdfColor.fromInt(0xFF0D47A1),
-              borderRadius: pw.BorderRadius.all(pw.Radius.circular(4)),
+          pw.Align(
+            alignment: pw.Alignment.topRight,
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text('Generated on', style: const pw.TextStyle(fontSize: 9)),
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  DateFormat('MMMM d, yyyy  hh:mm a').format(now),
+                  style: const pw.TextStyle(fontSize: 9),
+                ),
+              ],
             ),
-            child: pw.Row(children: [
-              pw.Expanded(flex: 1, child: _hCell('#')),
-              pw.Expanded(flex: 2, child: _hCell('Product Code')),
-              pw.Expanded(flex: 6, child: _hCell('Item Description')),
-              pw.Expanded(flex: 1, child: _hCell('Qty', right: true)),
-              pw.Expanded(flex: 2, child: _hCell('Unit Price', right: true)),
-              pw.Expanded(flex: 2, child: _hCell('Subtotal', right: true)),
-            ]),
+          ),
+
+          pw.SizedBox(height: 20),
+
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.black, width: 0.7),
+            columnWidths: const {
+              0: pw.FlexColumnWidth(1.4),
+              1: pw.FlexColumnWidth(3),
+              2: pw.FlexColumnWidth(1.4),
+              3: pw.FlexColumnWidth(3),
+            },
+            children: [
+              pw.TableRow(children: [
+                _detailLabelCell('PO Number'),
+                _detailValueCell(poNum),
+                _detailLabelCell('Status'),
+                _detailValueCell(status),
+              ]),
+              pw.TableRow(children: [
+                _detailLabelCell('Warehouse'),
+                _detailValueCell(wh),
+                _detailLabelCell('Received By'),
+                _detailValueCell(recvBy),
+              ]),
+              pw.TableRow(children: [
+                _detailLabelCell('Delivery Date'),
+                _detailValueCell(dateLabel),
+                _detailLabelCell('Total Items'),
+                _detailValueCell('${_items.length}'),
+              ]),
+            ],
+          ),
+
+
+          pw.SizedBox(height: 18),
+
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.black, width: 0.7),
+            columnWidths: const {
+              0: pw.FlexColumnWidth(0.7),
+              1: pw.FlexColumnWidth(1.8),
+              2: pw.FlexColumnWidth(4.2),
+              3: pw.FlexColumnWidth(1),
+              4: pw.FlexColumnWidth(1.5),
+              5: pw.FlexColumnWidth(1.6),
+            },
+            children: [
+              pw.TableRow(children: [
+                _pdfHeaderCell('#', align: pw.TextAlign.center),
+                _pdfHeaderCell('Product Code'),
+                _pdfHeaderCell('Item Description'),
+                _pdfHeaderCell('Qty', align: pw.TextAlign.right),
+                _pdfHeaderCell('Unit Price', align: pw.TextAlign.right),
+                _pdfHeaderCell('Subtotal', align: pw.TextAlign.right),
+              ]),
+              ..._items.asMap().entries.map((entry) {
+                final i = entry.key;
+                final it = entry.value;
+
+                return pw.TableRow(children: [
+                  _pdfBodyCell('${i + 1}', align: pw.TextAlign.center),
+                  _pdfBodyCell(it['product_code']?.toString() ?? '-'),
+                  _pdfBodyCell(_cleanItemName(it['item_description'])),
+                  _pdfBodyCell(
+                    '${_toInt(it['quantity'])}',
+                    align: pw.TextAlign.right,
+                  ),
+                  _pdfBodyCell(
+                    'PHP ${_peso.format(_toDouble(it['unit_price']))}',
+                    align: pw.TextAlign.right,
+                  ),
+                  _pdfBodyCell(
+                    'PHP ${_peso.format(_toDouble(it['subtotal']))}',
+                    align: pw.TextAlign.right,
+                  ),
+                ]);
+              }),
+            ],
+          ),
+
+
+          pw.Container(
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(
+                left: pw.BorderSide(color: PdfColors.black, width: 0.7),
+                right: pw.BorderSide(color: PdfColors.black, width: 0.7),
+                bottom: pw.BorderSide(color: PdfColors.black, width: 0.7),
+              ),
+            ),
+            child: pw.Row(
+              children: [
+                pw.Expanded(
+                  flex: 10,
+                  child: pw.Container(
+                    padding: const pw.EdgeInsets.all(8),
+                    child: pw.Text(
+                      'TOTAL AMOUNT',
+                      style: pw.TextStyle(
+                        fontSize: 9,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+                pw.Container(width: 0.7, height: 30, color: PdfColors.black),
+                pw.Expanded(
+                  flex: 2,
+                  child: pw.Container(
+                    padding: const pw.EdgeInsets.all(8),
+                    child: pw.Text(
+                      'PHP ${_peso.format(total)}',
+                      textAlign: pw.TextAlign.right,
+                      style: pw.TextStyle(
+                        fontSize: 9,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
+    );
 
-      footer: (ctx) => pw.Column(children: [
-        pw.Divider(color: medGrey, thickness: 0.5),
-        pw.SizedBox(height: 4),
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Text("Three E's Toys – Delivery Receipt $poNum",
-              style: pw.TextStyle(color: medGrey, fontSize: 8)),
-          pw.Text('Page ${ctx.pageNumber} of ${ctx.pagesCount}',
-              style: pw.TextStyle(color: medGrey, fontSize: 8)),
-        ]),
-      ]),
-
-      build: (ctx) {
-        final rows = <pw.Widget>[];
-        for (int i = 0; i < _items.length; i++) {
-          final it    = _items[i];
-          final isAlt = i.isOdd;
-          rows.add(pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: pw.BoxDecoration(
-              color: isAlt ? altRow : white,
-              border: const pw.Border(
-                  bottom: pw.BorderSide(color: PdfColor.fromInt(0xFFDDDDDD), width: 0.5)),
-            ),
-            child: pw.Row(children: [
-              pw.Expanded(flex: 1, child: pw.Text('${i + 1}',
-                  style: const pw.TextStyle(fontSize: 9, color: medGrey))),
-              pw.Expanded(flex: 2, child: pw.Text(it['product_code'] as String? ?? '-',
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
-                      color: PdfColor.fromInt(0xFF1A73E8)))),
-              pw.Expanded(flex: 6, child: pw.Text(it['item_description'] as String? ?? '-',
-                  style: const pw.TextStyle(fontSize: 9, color: darkGrey))),
-              pw.Expanded(flex: 1, child: pw.Text('${_toInt(it['quantity'])}',
-                  textAlign: pw.TextAlign.right,
-                  style: const pw.TextStyle(fontSize: 9, color: darkGrey))),
-              pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(_toDouble(it['unit_price']))}',
-                  textAlign: pw.TextAlign.right,
-                  style: const pw.TextStyle(fontSize: 9, color: darkGrey))),
-              pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(_toDouble(it['subtotal']))}',
-                  textAlign: pw.TextAlign.right,
-                  style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold,
-                      color: darkGrey))),
-            ]),
-          ));
-        }
-
-        // Total row
-        rows.add(pw.Container(
-          padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: const pw.BoxDecoration(
-            color: headerBg,
-            borderRadius: pw.BorderRadius.only(
-                bottomLeft: pw.Radius.circular(4), bottomRight: pw.Radius.circular(4)),
-          ),
-          child: pw.Row(children: [
-            pw.Expanded(flex: 12, child: pw.Text('TOTAL AMOUNT',
-                style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: white))),
-            pw.Expanded(flex: 2, child: pw.Text('PHP ${_peso.format(total)}',
-                textAlign: pw.TextAlign.right,
-                style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: white))),
-          ]),
-        ));
-
-        return rows;
-      },
-    ));
 
     final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
     final reportsDir = Directory('$userProfile/Documents/PO Reports');
     if (!await reportsDir.exists()) await reportsDir.create(recursive: true);
+
     final safePo = poNum.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
     final file = File('${reportsDir.path}/$safePo.pdf');
+
     await file.writeAsBytes(await pdf.save());
     return file.path;
+
+
   }
 
-  pw.Widget _detailMeta(String label, String value, PdfColor valColor) =>
-      pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Text(label, style: const pw.TextStyle(color: PdfColor.fromInt(0xFF999999), fontSize: 8)),
-        pw.SizedBox(height: 2),
-        pw.Text(value, style: pw.TextStyle(color: valColor, fontSize: 9,
-            fontWeight: pw.FontWeight.bold)),
-      ]));
+  Future<String> _buildDetailXlsx() async {
+    final excelFile = excel.Excel.createExcel();
+    excelFile.rename('Sheet1', 'Delivery Receipt');
+    final sheet = excelFile['Delivery Receipt'];
 
-  pw.Widget _hCell(String t, {bool right = false}) =>
-      pw.Text(t, textAlign: right ? pw.TextAlign.right : pw.TextAlign.left,
-          style: pw.TextStyle(color: PdfColors.white, fontSize: 8, fontWeight: pw.FontWeight.bold));
+    final now = DateTime.now();
 
-  // pw.Widget _signBlock(String role, String name) =>
-  //     pw.Expanded(child: pw.Column(children: [
-  //       pw.SizedBox(height: 36),
-  //       pw.Divider(color: PdfColor.fromInt(0xFF333333), thickness: 0.5),
-  //       pw.SizedBox(height: 4),
-  //       pw.Text(name.isNotEmpty ? name : '____________________',
-  //           style: pw.TextStyle(color: PdfColor.fromInt(0xFF333333), fontSize: 9,
-  //               fontWeight: pw.FontWeight.bold)),
-  //       pw.Text(role, style: const pw.TextStyle(color: PdfColor.fromInt(0xFF777777), fontSize: 8)),
-  //     ]));
+    final poNum = _detail['po_number'] as String? ?? '-';
+    final wh = _detail['warehouse_name'] as String? ?? '-';
+    final recvBy = _detail['received_by'] as String? ?? '-';
+    final status = (_detail['status'] as String? ?? '').toUpperCase();
+    final dateRaw = _detail['delivery_date'] as String? ?? '';
+
+    String dateLabel = dateRaw;
+    try {
+      dateLabel = _dtFmt.format(DateTime.parse(dateRaw));
+    } catch (_) {}
+
+    final total = _items.fold<double>(
+      0,
+          (s, it) => s + _toDouble(it['subtotal']),
+    );
+
+    sheet.setColumnWidth(0, 8);
+    sheet.setColumnWidth(1, 22);
+    sheet.setColumnWidth(2, 42);
+    sheet.setColumnWidth(3, 12);
+    sheet.setColumnWidth(4, 18);
+    sheet.setColumnWidth(5, 20);
+
+    final titleStyle = excel.CellStyle(
+      bold: true,
+      fontSize: 16,
+      fontColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+      horizontalAlign: excel.HorizontalAlign.Center,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final subtitleStyle = excel.CellStyle(
+      fontSize: 11,
+      fontColorHex: excel.ExcelColor.fromHexString('#44546A'),
+      horizontalAlign: excel.HorizontalAlign.Center,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final metaStyle = excel.CellStyle(
+      fontSize: 9,
+      fontColorHex: excel.ExcelColor.fromHexString('#808080'),
+      horizontalAlign: excel.HorizontalAlign.Center,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final headerStyle = excel.CellStyle(
+      bold: true,
+      fontSize: 10,
+      fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+      backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+      horizontalAlign: excel.HorizontalAlign.Center,
+      verticalAlign: excel.VerticalAlign.Center,
+      textWrapping: excel.TextWrapping.WrapText,
+    );
+
+    final rowStyle = excel.CellStyle(
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: excel.HorizontalAlign.Left,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final rowAltStyle = excel.CellStyle(
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+      horizontalAlign: excel.HorizontalAlign.Left,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final centerStyle = excel.CellStyle(
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: excel.HorizontalAlign.Center,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final centerAltStyle = excel.CellStyle(
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+      horizontalAlign: excel.HorizontalAlign.Center,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final rightStyle = excel.CellStyle(
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: excel.HorizontalAlign.Right,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final rightAltStyle = excel.CellStyle(
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+      horizontalAlign: excel.HorizontalAlign.Right,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final totalLabelStyle = excel.CellStyle(
+      bold: true,
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+      fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: excel.HorizontalAlign.Left,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final totalCenterStyle = excel.CellStyle(
+      bold: true,
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+      fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: excel.HorizontalAlign.Center,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    final totalValueStyle = excel.CellStyle(
+      bold: true,
+      fontSize: 10,
+      backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+      fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+      horizontalAlign: excel.HorizontalAlign.Right,
+      verticalAlign: excel.VerticalAlign.Center,
+    );
+
+    sheet.merge(
+      excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
+      excel.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: 0),
+    );
+    sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0))
+      ..value = excel.TextCellValue("THREE E'S TOYS")
+      ..cellStyle = titleStyle;
+    sheet.setRowHeight(0, 28);
+
+    sheet.merge(
+      excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1),
+      excel.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: 1),
+    );
+    sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1))
+      ..value = excel.TextCellValue('Incoming Deliveries Report')
+      ..cellStyle = subtitleStyle;
+    sheet.setRowHeight(1, 20);
+
+    sheet.merge(
+      excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 2),
+      excel.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: 2),
+    );
+    sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 2))
+      ..value = excel.TextCellValue(
+        'Generated on: ${DateFormat('MMMM d, yyyy  hh:mm a').format(now)}',
+      )
+      ..cellStyle = metaStyle;
+    sheet.setRowHeight(2, 18);
+
+    sheet.setRowHeight(3, 8);
+
+    const headers = [
+      '#',
+      'Product Code',
+      'Item Description',
+      'Qty',
+      'Unit Price',
+      'Subtotal (PHP)',
+    ];
+
+    for (int i = 0; i < headers.length; i++) {
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: i, rowIndex: 4))
+        ..value = excel.TextCellValue(headers[i])
+        ..cellStyle = headerStyle;
+    }
+    sheet.setRowHeight(4, 34);
+
+    for (int i = 0; i < _items.length; i++) {
+      final it = _items[i];
+      final row = i + 5;
+      final isAlt = i.isOdd;
+
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: row))
+        ..value = excel.IntCellValue(i + 1)
+        ..cellStyle = isAlt ? centerAltStyle : centerStyle;
+
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 1, rowIndex: row))
+        ..value = excel.TextCellValue(it['product_code']?.toString() ?? '-')
+        ..cellStyle = isAlt ? rowAltStyle : rowStyle;
+
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: row))
+        ..value = excel.TextCellValue(_cleanItemName(it['item_description']))
+        ..cellStyle = isAlt ? rowAltStyle : rowStyle;
+
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: row))
+        ..value = excel.DoubleCellValue(_toDouble(it['quantity']))
+        ..cellStyle = isAlt ? centerAltStyle : centerStyle;
+
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: row))
+        ..value = excel.DoubleCellValue(_toDouble(it['unit_price']))
+        ..cellStyle = isAlt ? rightAltStyle : rightStyle;
+
+      sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: row))
+        ..value = excel.DoubleCellValue(_toDouble(it['subtotal']))
+        ..cellStyle = isAlt ? rightAltStyle : rightStyle;
+
+      sheet.setRowHeight(row, 20);
+    }
+
+    final totalRow = _items.length + 5;
+
+    sheet.merge(
+      excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: totalRow),
+      excel.CellIndex.indexByColumnRow(columnIndex: 2, rowIndex: totalRow),
+    );
+
+    sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: totalRow))
+      ..value = excel.TextCellValue('TOTAL AMOUNT')
+      ..cellStyle = totalLabelStyle;
+
+    sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 3, rowIndex: totalRow))
+      ..value = excel.IntCellValue(_items.length)
+      ..cellStyle = totalCenterStyle;
+
+    sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: totalRow))
+      ..value = excel.TextCellValue('')
+      ..cellStyle = totalLabelStyle;
+
+    sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: 5, rowIndex: totalRow))
+      ..value = excel.DoubleCellValue(total)
+      ..cellStyle = totalValueStyle;
+
+    sheet.setRowHeight(totalRow, 24);
+
+    final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
+    final reportsDir = Directory('$userProfile/Documents/PO Reports');
+    if (!await reportsDir.exists()) await reportsDir.create(recursive: true);
+
+    final safePo = poNum.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final file = File('${reportsDir.path}/$safePo.xlsx');
+
+    final bytes = excelFile.save();
+    if (bytes == null) throw Exception('Failed to generate Excel.');
+
+    await file.writeAsBytes(bytes);
+    return file.path;
+  }
 
   // ── UI ─────────────────────────────────────────────────────────────────────
   @override
@@ -1327,16 +1875,33 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
                Text('Delivery Receipt',
                   style: TextStyle(color: _textLo, fontSize: 12)),
             ]),
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _blue, foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              ),
-              onPressed: _loading ? null : _exportDetailPdf,
-              icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
-              label: const Text('Save PDF', style: TextStyle(fontSize: 12)),
-            ),
+            Row(
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _blue,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  ),
+                  onPressed: _loading ? null : _exportDetailPdf,
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 15),
+                  label: const Text('Save PDF', style: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _green,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  ),
+                  onPressed: _loading ? null : _exportDetailXlsx,
+                  icon: const Icon(Icons.table_chart_rounded, size: 15),
+                  label: const Text('Save Excel', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            )
           ]),
         ),
         const SizedBox(height: 16),
@@ -1420,7 +1985,7 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
                       style:  TextStyle(color: _blue, fontSize: 12,
                           fontWeight: FontWeight.w600))),
                   Expanded(flex: 3, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(it['item_description'] as String? ?? '-',
+                    Text(_cleanItemName(it['item_description']),
                         style:  TextStyle(color: _textHi, fontSize: 12)),
                     Text('${it['category'] ?? ''} · ${it['unit_of_measurement'] ?? ''}',
                         style:  TextStyle(color: _textLo, fontSize: 10)),
@@ -1461,7 +2026,76 @@ class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
       ]),
     );
   }
+  pw.Widget _detailLabelCell(String text) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(7),
+      child: pw.Text(
+        text,
+        style: pw.TextStyle(
+          fontSize: 8,
+          fontWeight: pw.FontWeight.bold,
+          color: PdfColors.black,
+        ),
+      ),
+    );
+  }
+
+  pw.Widget _detailValueCell(String text) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(7),
+      child: pw.Text(
+        text,
+        style: const pw.TextStyle(
+          fontSize: 8,
+          color: PdfColors.black,
+        ),
+      ),
+    );
+  }
+
+  pw.Widget _pdfBodyCell(
+      String text, {
+        pw.TextAlign align = pw.TextAlign.left,
+        bool bold = false,
+      }) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(8),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          fontSize: 9,
+          color: PdfColors.black,
+          fontWeight: bold
+              ? pw.FontWeight.bold
+              : pw.FontWeight.normal,
+        ),
+      ),
+    );
+  }
+
+  pw.Widget _pdfHeaderCell(
+      String text, {
+        pw.TextAlign align = pw.TextAlign.left,
+      }) {
+    return pw.Container(
+      color: PdfColors.black,
+      padding: const pw.EdgeInsets.all(8),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          color: PdfColors.white,
+          fontSize: 8,
+          fontWeight: pw.FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
 }
+
+
 
 // =============================================================================
 // Small reusable widgets

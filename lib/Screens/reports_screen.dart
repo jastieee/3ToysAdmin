@@ -39,6 +39,34 @@ int _toInt(dynamic v) {
   return 0;
 }
 
+String _cleanItemName(dynamic value) {
+  var text = value?.toString() ?? '-';
+
+  text = text
+      .replaceAll('️', '')
+      .replaceAll('–', '-')
+      .replaceAll('—', '-')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  text = text.replaceFirst(RegExp(r'\s*-\s+.*$'), '').trim();
+
+  final cutPatterns = [
+    RegExp(r'\s+!\s*.*$'),
+    RegExp(r'\s+is the\s+.*$', caseSensitive: false),
+    RegExp(r'\s+perfect for\s+.*$', caseSensitive: false),
+    RegExp(r'\s+great for\s+.*$', caseSensitive: false),
+    RegExp(r'\s+ideal for\s+.*$', caseSensitive: false),
+    RegExp(r'\s+by\s+.*$', caseSensitive: false),
+  ];
+
+  for (final pattern in cutPatterns) {
+    text = text.replaceFirst(pattern, '').trim();
+  }
+
+  return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 List<Map<String, dynamic>> _toList(dynamic v) =>
     (v as List?)?.map((e) => Map<String, dynamic>.from(e as Map)).toList() ??
         [];
@@ -58,6 +86,7 @@ enum ReportType {
   refund,
   disposal,
   lowStock,
+  badOrder,
 }
 
 extension ReportTypeExt on ReportType {
@@ -68,6 +97,7 @@ extension ReportTypeExt on ReportType {
     ReportType.refund => 'Refund Report',
     ReportType.disposal => 'Disposal Report',
     ReportType.lowStock => 'Low Stock Alert',
+    ReportType.badOrder => 'Bad Order Report',
   };
 
   String get apiKey => switch (this) {
@@ -77,6 +107,7 @@ extension ReportTypeExt on ReportType {
     ReportType.refund => 'refund',
     ReportType.disposal => 'disposal',
     ReportType.lowStock => 'low_stock',
+    ReportType.badOrder => 'bad_order',
   };
 
   IconData get icon => switch (this) {
@@ -86,6 +117,7 @@ extension ReportTypeExt on ReportType {
     ReportType.refund => Icons.assignment_return_rounded,
     ReportType.disposal => Icons.delete_sweep_rounded,
     ReportType.lowStock => Icons.warning_amber_rounded,
+    ReportType.badOrder => Icons.inventory_2_rounded,
   };
 
   Color get color => switch (this) {
@@ -95,6 +127,7 @@ extension ReportTypeExt on ReportType {
     ReportType.refund => AppColors.amber,
     ReportType.disposal => AppColors.orange,
     ReportType.lowStock => AppColors.red,
+    ReportType.badOrder => AppColors.purple,
   };
 }
 
@@ -206,6 +239,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         return 'REPORT_DISPOSAL';
       case ReportType.lowStock:
         return 'REPORT_LOW_STOCK';
+      case ReportType.badOrder:
+        return 'REPORT_BAD_ORDER';
     }
   }
 
@@ -220,7 +255,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   bool get canExportReports {
-    return hasPermission('REPORT_EXPORT');
+    return canViewReport(_selected);
   }
 
   Future<void> _load() async {
@@ -318,12 +353,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
     _load();
   }
 
-  void _showPdfSnack(String path) {
+  void _showExportSnack(String path, String type) {
     final t = themeNotifier.theme;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('PDF saved: $path'),
+        content: Text('$type saved: $path'),
         backgroundColor: t.green,
         action: SnackBarAction(
           label: 'Open',
@@ -341,163 +376,326 @@ class _ReportsScreenState extends State<ReportsScreen> {
       );
 
       final book = excel.Excel.createExcel();
+      book.rename('Sheet1', 'Report');
       final sheet = book['Report'];
 
-      sheet.appendRow([
-        excel.TextCellValue("Three E's Toys"),
-      ]);
+      final titleStyle = excel.CellStyle(
+        bold: true,
+        fontSize: 16,
+        fontColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
 
-      sheet.appendRow([
-        excel.TextCellValue(_selected.label),
-      ]);
+      final subtitleStyle = excel.CellStyle(
+        fontSize: 11,
+        fontColorHex: excel.ExcelColor.fromHexString('#44546A'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
 
-      sheet.appendRow([
-        excel.TextCellValue('Generated'),
-        excel.TextCellValue(DateFormat('MMMM d, yyyy hh:mm a').format(DateTime.now())),
-      ]);
+      final metaStyle = excel.CellStyle(
+        fontSize: 9,
+        fontColorHex: excel.ExcelColor.fromHexString('#808080'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
 
-      sheet.appendRow([]);
+      final headerStyle = excel.CellStyle(
+        bold: true,
+        fontSize: 10,
+        fontColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        backgroundColorHex: excel.ExcelColor.fromHexString('#1F3864'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+        textWrapping: excel.TextWrapping.WrapText,
+      );
+
+      final rowStyle = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Left,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final rowAltStyle = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+        horizontalAlign: excel.HorizontalAlign.Left,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final rightStyle = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Right,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final rightAltStyle = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+        horizontalAlign: excel.HorizontalAlign.Right,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final centerStyle = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#FFFFFF'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      final centerAltStyle = excel.CellStyle(
+        fontSize: 10,
+        backgroundColorHex: excel.ExcelColor.fromHexString('#DCE6F1'),
+        horizontalAlign: excel.HorizontalAlign.Center,
+        verticalAlign: excel.VerticalAlign.Center,
+      );
+
+      void setCell(int col, int row, excel.CellValue value, excel.CellStyle style) {
+        sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row))
+          ..value = value
+          ..cellStyle = style;
+      }
+
+      void writeTitle(int lastCol) {
+        sheet.merge(
+          excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
+          excel.CellIndex.indexByColumnRow(columnIndex: lastCol, rowIndex: 0),
+        );
+        setCell(0, 0, excel.TextCellValue("THREE E'S TOYS"), titleStyle);
+        sheet.setRowHeight(0, 28);
+
+        sheet.merge(
+          excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1),
+          excel.CellIndex.indexByColumnRow(columnIndex: lastCol, rowIndex: 1),
+        );
+        setCell(0, 1, excel.TextCellValue(_selected.label), subtitleStyle);
+        sheet.setRowHeight(1, 20);
+
+        sheet.merge(
+          excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 2),
+          excel.CellIndex.indexByColumnRow(columnIndex: lastCol, rowIndex: 2),
+        );
+        setCell(
+          0,
+          2,
+          excel.TextCellValue(
+            'Generated on: ${DateFormat('MMMM d, yyyy  hh:mm a').format(DateTime.now())}',
+          ),
+          metaStyle,
+        );
+        sheet.setRowHeight(2, 18);
+        sheet.setRowHeight(3, 8);
+      }
+
+      List<String> headers = [];
+      List<List<dynamic>> dataRows = [];
+      List<int> rightCols = [];
+      List<int> centerCols = [];
 
       switch (_selected) {
         case ReportType.dailySales:
-          sheet.appendRow([
-            excel.TextCellValue('Date'),
-            excel.TextCellValue('Transactions'),
-            excel.TextCellValue('Customers'),
-            excel.TextCellValue('Gross'),
-            excel.TextCellValue('Refunds'),
-            excel.TextCellValue('Net Sales'),
-          ]);
-
-          for (final r in rows) {
-            sheet.appendRow([
-              excel.TextCellValue(r['sale_date']?.toString() ?? '-'),
-              excel.IntCellValue(_toInt(r['transaction_count'])),
-              excel.IntCellValue(_toInt(r['unique_customers'])),
-              excel.DoubleCellValue(_toDouble(r['gross_sales'])),
-              excel.DoubleCellValue(_toDouble(r['refunds'])),
-              excel.DoubleCellValue(_toDouble(r['net_sales'])),
-            ]);
-          }
+          headers = ['Date', 'Transactions', 'Customers', 'Gross', 'Refunds', 'Net Sales'];
+          rightCols = [3, 4, 5];
+          centerCols = [1, 2];
+          dataRows = rows.map((r) => [
+            r['sale_date']?.toString() ?? '-',
+            _toInt(r['transaction_count']),
+            _toInt(r['unique_customers']),
+            _toDouble(r['gross_sales']),
+            _toDouble(r['refunds']),
+            _toDouble(r['net_sales']),
+          ]).toList();
           break;
 
         case ReportType.salesPerClerk:
-          sheet.appendRow([
-            excel.TextCellValue('Clerk Name'),
-            excel.TextCellValue('Transactions'),
-            excel.TextCellValue('Gross'),
-            excel.TextCellValue('Refunds'),
-            excel.TextCellValue('Net Sales'),
-          ]);
-
-          for (final r in rows) {
-            sheet.appendRow([
-              excel.TextCellValue(r['full_name']?.toString() ?? '-'),
-              excel.IntCellValue(_toInt(r['transaction_count'])),
-              excel.DoubleCellValue(_toDouble(r['gross_sales'])),
-              excel.DoubleCellValue(_toDouble(r['refunds'])),
-              excel.DoubleCellValue(_toDouble(r['net_sales'])),
-            ]);
-          }
+          headers = ['Clerk Name', 'Transactions', 'Gross', 'Refunds', 'Net Sales', 'Avg Sale'];
+          rightCols = [2, 3, 4, 5];
+          centerCols = [1];
+          dataRows = rows.map((r) => [
+            r['full_name']?.toString() ?? '-',
+            _toInt(r['transaction_count']),
+            _toDouble(r['gross_sales']),
+            _toDouble(r['refunds']),
+            _toDouble(r['net_sales']),
+            _toDouble(r['avg_sale']),
+          ]).toList();
           break;
 
         case ReportType.transfer:
-          sheet.appendRow([
-            excel.TextCellValue('Transfer No.'),
-            excel.TextCellValue('Date'),
-            excel.TextCellValue('Warehouse'),
-            excel.TextCellValue('Store'),
-            excel.TextCellValue('By'),
-            excel.TextCellValue('Value'),
-          ]);
-
-          for (final r in rows) {
-            sheet.appendRow([
-              excel.TextCellValue(r['transfer_no']?.toString() ?? '-'),
-              excel.TextCellValue(_formatDateStr(r['transfer_date']?.toString())),
-              excel.TextCellValue(r['warehouse_name']?.toString() ?? '-'),
-              excel.TextCellValue(r['store_name']?.toString() ?? '-'),
-              excel.TextCellValue(r['transferred_by']?.toString() ?? '-'),
-              excel.DoubleCellValue(_toDouble(r['total_value'])),
-            ]);
-          }
+          headers = ['Transfer No.', 'Date', 'Warehouse', 'Store', 'By', 'Value'];
+          rightCols = [5];
+          dataRows = rows.map((r) => [
+            r['transfer_no']?.toString() ?? '-',
+            _formatDateStr(r['transfer_date']?.toString()),
+            r['warehouse_name']?.toString() ?? '-',
+            r['store_name']?.toString() ?? '-',
+            r['transferred_by']?.toString() ?? '-',
+            _toDouble(r['total_value']),
+          ]).toList();
           break;
 
         case ReportType.refund:
-          sheet.appendRow([
-            excel.TextCellValue('Refund ID'),
-            excel.TextCellValue('Txn No.'),
-            excel.TextCellValue('Type'),
-            excel.TextCellValue('Store'),
-            excel.TextCellValue('Original Cashier'),
-            excel.TextCellValue('Processed By'),
-            excel.TextCellValue('Amount'),
-          ]);
-
-          for (final r in rows) {
-            sheet.appendRow([
-              excel.IntCellValue(_toInt(r['refund_id'])),
-              excel.TextCellValue(r['transaction_no']?.toString() ?? '-'),
-              excel.TextCellValue(r['refund_type']?.toString() ?? '-'),
-              excel.TextCellValue(r['store_name']?.toString() ?? '-'),
-              excel.TextCellValue(r['original_cashier']?.toString() ?? '-'),
-              excel.TextCellValue(r['processed_by']?.toString() ?? '-'),
-              excel.DoubleCellValue(_toDouble(r['total_amount'])),
-            ]);
-          }
+          headers = ['Refund ID', 'Txn No.', 'Type', 'Store', 'Original Cashier', 'Processed By', 'Amount'];
+          rightCols = [6];
+          centerCols = [0];
+          dataRows = rows.map((r) => [
+            _toInt(r['refund_id']),
+            r['transaction_no']?.toString() ?? '-',
+            r['refund_type']?.toString() ?? '-',
+            r['store_name']?.toString() ?? '-',
+            r['original_cashier']?.toString() ?? '-',
+            r['processed_by']?.toString() ?? '-',
+            _toDouble(r['total_amount']),
+          ]).toList();
           break;
 
         case ReportType.disposal:
-          sheet.appendRow([
-            excel.TextCellValue('Date'),
-            excel.TextCellValue('Warehouse'),
-            excel.TextCellValue('Reason'),
-            excel.TextCellValue('Disposed By'),
-            excel.TextCellValue('Items'),
-            excel.TextCellValue('Total Loss'),
-          ]);
-
-          for (final r in rows) {
-            sheet.appendRow([
-              excel.TextCellValue(_formatDateStr(r['disposal_date']?.toString())),
-              excel.TextCellValue(r['warehouse_name']?.toString() ?? '-'),
-              excel.TextCellValue(r['reason']?.toString() ?? '-'),
-              excel.TextCellValue(r['disposed_by']?.toString() ?? '-'),
-              excel.IntCellValue(_toInt(r['item_count'])),
-              excel.DoubleCellValue(_toDouble(r['total_loss'])),
-            ]);
-          }
+          headers = ['Date', 'Store', 'Reason', 'Disposed By', 'Items', 'Total Loss'];
+          rightCols = [5];
+          centerCols = [4];
+          dataRows = rows.map((r) => [
+            _formatDateStr(r['disposal_date']?.toString()),
+            r['store_name']?.toString() ?? '-',
+            r['reason']?.toString() ?? '-',
+            r['disposed_by']?.toString() ?? '-',
+            _toInt(r['item_count']),
+            _toDouble(r['total_loss']),
+          ]).toList();
           break;
 
         case ReportType.lowStock:
-          sheet.appendRow([
-            excel.TextCellValue('Source'),
-            excel.TextCellValue('Location'),
-            excel.TextCellValue('Code'),
-            excel.TextCellValue('Description'),
-            excel.TextCellValue('Qty'),
-            excel.TextCellValue('Unit Price'),
-          ]);
-
-          for (final r in rows) {
-            sheet.appendRow([
-              excel.TextCellValue(r['source']?.toString() ?? '-'),
-              excel.TextCellValue(r['location_name']?.toString() ?? '-'),
-              excel.TextCellValue(r['product_code']?.toString() ?? '-'),
-              excel.TextCellValue(r['item_description']?.toString() ?? '-'),
-              excel.IntCellValue(_toInt(r['quantity'])),
-              excel.DoubleCellValue(_toDouble(r['unit_price'])),
-            ]);
-          }
+          headers = ['Source', 'Location', 'Code', 'Description', 'Qty', 'Unit Price'];
+          rightCols = [5];
+          centerCols = [4];
+          dataRows = rows.map((r) => [
+            r['source']?.toString() ?? '-',
+            r['location_name']?.toString() ?? '-',
+            r['product_code']?.toString() ?? '-',
+            _cleanItemName(r['item_description']),
+            _toInt(r['quantity']),
+            _toDouble(r['unit_price']),
+          ]).toList();
           break;
+
+        case ReportType.badOrder:
+          headers = ['BO No.', 'Date', 'Store', 'Supplier', 'Created By', 'Items', 'Qty', 'Amount'];
+          rightCols = [7];
+          centerCols = [5, 6];
+          dataRows = rows.map((r) => [
+            r['bo_no']?.toString() ?? '-',
+            _formatDateStr(r['created_at']?.toString()),
+            r['store_name']?.toString() ?? '-',
+            r['supplier_name']?.toString().isNotEmpty == true
+                ? r['supplier_name'].toString()
+                : '-',
+            r['created_by']?.toString() ?? '-',
+            _toInt(r['item_count']),
+            _toDouble(r['total_qty']),
+            _toDouble(r['total_amount']),
+          ]).toList();
+          break;
+      }
+
+      for (int c = 0; c < headers.length; c++) {
+        sheet.setColumnWidth(c, c == 3 ? 35 : 20);
+      }
+
+      writeTitle(headers.length - 1);
+
+      for (int c = 0; c < headers.length; c++) {
+        setCell(c, 4, excel.TextCellValue(headers[c]), headerStyle);
+      }
+
+      sheet.setRowHeight(4, 34);
+
+      for (int r = 0; r < dataRows.length; r++) {
+        final row = dataRows[r];
+        final rowIndex = r + 5;
+        final isAlt = r.isOdd;
+
+        for (int c = 0; c < row.length; c++) {
+          final value = row[c];
+          final style = rightCols.contains(c)
+              ? (isAlt ? rightAltStyle : rightStyle)
+              : centerCols.contains(c)
+              ? (isAlt ? centerAltStyle : centerStyle)
+              : (isAlt ? rowAltStyle : rowStyle);
+
+          if (value is int) {
+            setCell(c, rowIndex, excel.IntCellValue(value), style);
+          } else if (value is double) {
+            setCell(c, rowIndex, excel.DoubleCellValue(value), style);
+          } else {
+            setCell(c, rowIndex, excel.TextCellValue(value.toString()), style);
+          }
+        }
+
+        sheet.setRowHeight(rowIndex, 20);
+      }
+
+      if (_selected == ReportType.badOrder) {
+        int rowCursor = dataRows.length + 7;
+
+        void sectionTitle(String title) {
+          sheet.merge(
+            excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowCursor),
+            excel.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: rowCursor),
+          );
+
+          setCell(0, rowCursor, excel.TextCellValue(title), titleStyle);
+          sheet.setRowHeight(rowCursor, 24);
+          rowCursor++;
+        }
+
+        void itemHeader() {
+          final h = ['BO No.', 'Product Code', 'Item Name', 'Qty', 'Unit Price', 'Subtotal', 'Reason'];
+
+          for (int c = 0; c < h.length; c++) {
+            setCell(c, rowCursor, excel.TextCellValue(h[c]), headerStyle);
+          }
+
+          sheet.setRowHeight(rowCursor, 28);
+          rowCursor++;
+        }
+
+        final boRows = _toList(_data['rows']);
+        final hasItems = boRows.any((r) => _toList(r['items']).isNotEmpty);
+
+        if (hasItems) {
+          rowCursor++;
+          sectionTitle('Bad Order Item Breakdown');
+          itemHeader();
+
+          int i = 0;
+
+          for (final bo in boRows) {
+            final items = _toList(bo['items']);
+
+            for (final item in items) {
+              final isAlt = i.isOdd;
+
+              setCell(0, rowCursor, excel.TextCellValue(bo['bo_no']?.toString() ?? '-'), isAlt ? rowAltStyle : rowStyle);
+              setCell(1, rowCursor, excel.TextCellValue(item['product_code']?.toString() ?? '-'), isAlt ? rowAltStyle : rowStyle);
+              setCell(2, rowCursor, excel.TextCellValue(_cleanItemName(item['item_description'])), isAlt ? rowAltStyle : rowStyle);
+              setCell(3, rowCursor, excel.DoubleCellValue(_toDouble(item['quantity'])), isAlt ? centerAltStyle : centerStyle);
+              setCell(4, rowCursor, excel.DoubleCellValue(_toDouble(item['unit_price'])), isAlt ? rightAltStyle : rightStyle);
+              setCell(5, rowCursor, excel.DoubleCellValue(_toDouble(item['subtotal'])), isAlt ? rightAltStyle : rightStyle);
+              setCell(6, rowCursor, excel.TextCellValue(item['remarks']?.toString() ?? '-'), isAlt ? rowAltStyle : rowStyle);
+
+              sheet.setRowHeight(rowCursor, 20);
+              rowCursor++;
+              i++;
+            }
+          }
+        }
       }
 
       final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
       final reportsDir = Directory('$userProfile/Documents/PO Reports');
-
-      if (!await reportsDir.exists()) {
-        await reportsDir.create(recursive: true);
-      }
+      if (!await reportsDir.exists()) await reportsDir.create(recursive: true);
 
       final fileName = '${_selected.apiKey}_${_fileFmt.format(DateTime.now())}.xlsx';
       final file = File('${reportsDir.path}/$fileName');
@@ -508,18 +706,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       await file.writeAsBytes(bytes);
 
       if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('XLSX saved: ${file.path}'),
-          backgroundColor: themeNotifier.theme.green,
-          action: SnackBarAction(
-            label: 'Open',
-            textColor: Colors.white,
-            onPressed: () => OpenFile.open(file.path),
-          ),
-        ),
-      );
+      _showExportSnack(file.path, 'XLSX');
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -529,13 +716,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
       );
     }
   }
-
   Future<void> _exportPdf() async {
     setState(() => _exportingPdf = true);
 
     try {
       final path = await _buildPdf();
-      _showPdfSnack(path);
+      _showExportSnack(path, 'PDF');
     } catch (e) {
       final t = themeNotifier.theme;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -553,13 +739,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final pdf = pw.Document();
     final now = DateTime.now();
 
-    const headerBg = PdfColors.white;
     const white = PdfColors.black;
     const dark = PdfColors.black;
     const gray = PdfColor.fromInt(0xFF555555);
     const alt = PdfColor.fromInt(0xFFF7F7F7);
 
     String dateLabel = 'All Dates';
+
     if (_dateFrom != null && _dateTo != null) {
       dateLabel = '${_dateFmt.format(_dateFrom!)} - ${_dateFmt.format(_dateTo!)}';
     } else if (_dateFrom != null) {
@@ -571,10 +757,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
     pw.Widget hCell(String text, {bool right = false, bool center = false}) {
       return pw.Text(
         text,
-        textAlign:
-        right ? pw.TextAlign.right : center ? pw.TextAlign.center : pw.TextAlign.left,
+        textAlign: right
+            ? pw.TextAlign.right
+            : center
+            ? pw.TextAlign.center
+            : pw.TextAlign.left,
         style: pw.TextStyle(
-          color: PdfColors.black,
+          color: PdfColors.white,
           fontSize: 8,
           fontWeight: pw.FontWeight.bold,
         ),
@@ -684,6 +873,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
               return _buildDisposalPdf(hCell, white, dark, alt);
             case ReportType.lowStock:
               return _buildLowStockPdf(hCell, white, dark, alt);
+            case ReportType.badOrder:
+              return _buildBadOrderPdf(hCell, white, dark, alt);
           }
         },
       ),
@@ -703,7 +894,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return file.path;
   }
 
-  List<pw.Widget> _buildDailySalesPdf(
+  List<pw.Widget> _buildBadOrderPdf(
       pw.Widget Function(String, {bool right, bool center}) hCell,
       PdfColor white,
       PdfColor dark,
@@ -711,17 +902,128 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ) {
     final rows = _toList(_data['rows']);
     final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
-    final gross = _toDouble(summary['grand_gross_sales']);
-    final refunds = _toDouble(summary['grand_refunds']);
-    final net = _toDouble(summary['grand_net_sales']);
+
+    final count = _toInt(summary['count'] ?? rows.length);
+    final totalQty = _toDouble(summary['total_qty']);
+    final totalAmount = _toDouble(summary['total_amount']);
 
     final widgets = <pw.Widget>[
       _pdfSummaryRow([
+        ['Bad Orders', '$count'],
+        ['Total Qty', totalQty.toStringAsFixed(0)],
+        ['Total Amount', 'PHP ${_peso.format(totalAmount)}'],
+      ]),
+      pw.SizedBox(height: 14),
+      pw.Text(
+        'Bad Order Summary',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
+      _pdfHeaderRow(
+        hCell,
+        ['BO No.', 'Date', 'Store', 'Supplier', 'Created By', 'Amount'],
+        [2, 2, 2, 2, 2, 2],
+      ),
+    ];
+
+    for (int i = 0; i < rows.length; i++) {
+      final r = rows[i];
+
+      widgets.add(
+        _pdfDataRow(
+          [
+            r['bo_no']?.toString() ?? '-',
+            _formatDateStr(r['created_at']?.toString()),
+            r['store_name']?.toString() ?? '-',
+            r['supplier_name']?.toString().isNotEmpty == true ? r['supplier_name'].toString() : '-',
+            r['created_by']?.toString() ?? '-',
+            'PHP ${_peso.format(_toDouble(r['total_amount']))}',
+          ],
+          [2, 2, 2, 2, 2, 2],
+          i,
+          dark,
+          alt,
+        ),
+      );
+    }
+
+    widgets.addAll([
+      pw.SizedBox(height: 16),
+      pw.Text(
+        'Bad Order Item Breakdown',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
+      _pdfHeaderRow(
+        hCell,
+        ['BO No.', 'Code', 'Item Name', 'Qty', 'Unit Price', 'Subtotal', 'Reason'],
+        [2, 2, 4, 1, 2, 2, 2],
+      ),
+    ]);
+
+    int itemIndex = 0;
+
+    for (final bo in rows) {
+      final items = _toList(bo['items']);
+
+      for (final item in items) {
+        widgets.add(
+          _pdfDataRow(
+            [
+              bo['bo_no']?.toString() ?? '-',
+              item['product_code']?.toString() ?? '-',
+              _cleanItemName(item['item_description']),
+              _toDouble(item['quantity']).toStringAsFixed(0),
+              'PHP ${_peso.format(_toDouble(item['unit_price']))}',
+              'PHP ${_peso.format(_toDouble(item['subtotal']))}',
+              item['remarks']?.toString() ?? '-',
+            ],
+            [2, 2, 4, 1, 2, 2, 2],
+            itemIndex,
+            dark,
+            alt,
+          ),
+        );
+
+        itemIndex++;
+      }
+    }
+
+    return widgets;
+  }
+
+  List<pw.Widget> _buildDailySalesPdf(
+      pw.Widget Function(String, {bool right, bool center}) hCell,
+      PdfColor white,
+      PdfColor dark,
+      PdfColor alt,
+      ) {
+    final rows = _toList(_data['rows']);
+    final top = _toList(_data['top_products']);
+    final allItems = _toList(_data['all_items']);
+
+    final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
+    final gross = _toDouble(summary['grand_gross_sales']);
+    final refunds = _toDouble(summary['grand_refunds']);
+    final net = _toDouble(summary['grand_net_sales']);
+    final transactions = _toInt(summary['grand_transactions']);
+    final customers = _toInt(summary['grand_customers']);
+
+    final widgets = <pw.Widget>[
+      _pdfSummaryRow([
+        ['Transactions', '$transactions'],
+        ['Customers', '$customers'],
         ['Gross Sales', 'PHP ${_peso.format(gross)}'],
         ['Refunds', 'PHP ${_peso.format(refunds)}'],
         ['Net Sales', 'PHP ${_peso.format(net)}'],
       ]),
-      pw.SizedBox(height: 12),
+      pw.SizedBox(height: 14),
+
+      pw.Text(
+        'Daily Sales Summary',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
       _pdfHeaderRow(
         hCell,
         ['Date', 'Transactions', 'Customers', 'Gross', 'Refunds', 'Net Sales'],
@@ -734,7 +1036,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       widgets.add(
         _pdfDataRow(
           [
-            r['sale_date'] as String? ?? '-',
+            r['sale_date']?.toString() ?? '-',
             '${_toInt(r['transaction_count'])}',
             '${_toInt(r['unique_customers'])}',
             'PHP ${_peso.format(_toDouble(r['gross_sales']))}',
@@ -749,6 +1051,74 @@ class _ReportsScreenState extends State<ReportsScreen> {
       );
     }
 
+    if (top.isNotEmpty) {
+      widgets.addAll([
+        pw.SizedBox(height: 16),
+        pw.Text(
+          'Top 10 Products',
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 6),
+        _pdfHeaderRow(
+          hCell,
+          ['Code', 'Item Name', 'Qty Sold', 'Revenue'],
+          [2, 4, 1, 2],
+        ),
+      ]);
+
+      for (int i = 0; i < top.length; i++) {
+        final r = top[i];
+        widgets.add(
+          _pdfDataRow(
+            [
+              r['product_code']?.toString() ?? '-',
+              _cleanItemName(r['item_name']),
+              _toDouble(r['total_qty']).toStringAsFixed(0),
+              'PHP ${_peso.format(_toDouble(r['total_revenue']))}',
+            ],
+            [2, 4, 1, 2],
+            i,
+            dark,
+            alt,
+          ),
+        );
+      }
+    }
+
+    if (allItems.isNotEmpty) {
+      widgets.addAll([
+        pw.SizedBox(height: 16),
+        pw.Text(
+          'Full Item Sales Breakdown',
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 6),
+        _pdfHeaderRow(
+          hCell,
+          ['Code', 'Item Name', 'Qty Sold', 'Revenue'],
+          [2, 4, 1, 2],
+        ),
+      ]);
+
+      for (int i = 0; i < allItems.length; i++) {
+        final r = allItems[i];
+        widgets.add(
+          _pdfDataRow(
+            [
+              r['product_code']?.toString() ?? '-',
+              _cleanItemName(r['item_name']),
+              _toDouble(r['total_qty']).toStringAsFixed(0),
+              'PHP ${_peso.format(_toDouble(r['total_revenue']))}',
+            ],
+            [2, 4, 1, 2],
+            i,
+            dark,
+            alt,
+          ),
+        );
+      }
+    }
+
     return widgets;
   }
 
@@ -759,6 +1129,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor alt,
       ) {
     final rows = _toList(_data['rows']);
+    final daily = _toList(_data['daily']);
+
     final gross = _toDouble(_data['grand_gross_total']);
     final refunds = _toDouble(_data['grand_refunds']);
     final net = _toDouble(_data['grand_net_total']);
@@ -769,31 +1141,76 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ['Refunds', 'PHP ${_peso.format(refunds)}'],
         ['Net Sales', 'PHP ${_peso.format(net)}'],
       ]),
-      pw.SizedBox(height: 12),
+      pw.SizedBox(height: 14),
+
+      pw.Text(
+        'Clerk Sales Summary',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
       _pdfHeaderRow(
         hCell,
-        ['Clerk Name', 'Transactions', 'Gross', 'Refunds', 'Net Sales'],
-        [3, 1, 2, 2, 2],
+        ['Clerk Name', 'Transactions', 'Gross', 'Refunds', 'Net Sales', 'Avg Sale'],
+        [3, 1, 2, 2, 2, 2],
       ),
     ];
 
     for (int i = 0; i < rows.length; i++) {
       final r = rows[i];
+
       widgets.add(
         _pdfDataRow(
           [
-            r['full_name'] as String? ?? '-',
+            r['full_name']?.toString() ?? '-',
             '${_toInt(r['transaction_count'])}',
             'PHP ${_peso.format(_toDouble(r['gross_sales']))}',
             'PHP ${_peso.format(_toDouble(r['refunds']))}',
             'PHP ${_peso.format(_toDouble(r['net_sales']))}',
+            'PHP ${_peso.format(_toDouble(r['avg_sale']))}',
           ],
-          [3, 1, 2, 2, 2],
+          [3, 1, 2, 2, 2, 2],
           i,
           dark,
           alt,
         ),
       );
+    }
+
+    if (daily.isNotEmpty) {
+      widgets.addAll([
+        pw.SizedBox(height: 16),
+        pw.Text(
+          'Daily Breakdown Per Clerk',
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 6),
+        _pdfHeaderRow(
+          hCell,
+          ['Date', 'Clerk Name', 'Transactions', 'Gross', 'Refunds', 'Net Sales'],
+          [2, 3, 1, 2, 2, 2],
+        ),
+      ]);
+
+      for (int i = 0; i < daily.length; i++) {
+        final r = daily[i];
+
+        widgets.add(
+          _pdfDataRow(
+            [
+              _formatDateStr(r['sale_date']?.toString()),
+              r['full_name']?.toString() ?? '-',
+              '${_toInt(r['transaction_count'])}',
+              'PHP ${_peso.format(_toDouble(r['gross_sales']))}',
+              'PHP ${_peso.format(_toDouble(r['refunds']))}',
+              'PHP ${_peso.format(_toDouble(r['net_sales']))}',
+            ],
+            [2, 3, 1, 2, 2, 2],
+            i,
+            dark,
+            alt,
+          ),
+        );
+      }
     }
 
     return widgets;
@@ -806,8 +1223,24 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor alt,
       ) {
     final rows = _toList(_data['rows']);
+    final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
+    final grand = _toDouble(summary['grand_total'] ?? _data['grand_total']);
+    final transferCount = _toInt(summary['transfer_count'] ?? rows.length);
+    final totalItems = _toInt(summary['total_items']);
 
     final widgets = <pw.Widget>[
+      _pdfSummaryRow([
+        ['Transfers', '$transferCount'],
+        ['Total Items', '$totalItems'],
+        ['Total Value', 'PHP ${_peso.format(grand)}'],
+      ]),
+      pw.SizedBox(height: 14),
+
+      pw.Text(
+        'Transfer Summary',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
       _pdfHeaderRow(
         hCell,
         ['Transfer No.', 'Date', 'Warehouse', 'Store', 'By', 'Value'],
@@ -817,14 +1250,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     for (int i = 0; i < rows.length; i++) {
       final r = rows[i];
+
       widgets.add(
         _pdfDataRow(
           [
-            r['transfer_no'] as String? ?? '-',
-            _formatDateStr(r['transfer_date'] as String?),
-            r['warehouse_name'] as String? ?? '-',
-            r['store_name'] as String? ?? '-',
-            r['transferred_by'] as String? ?? '-',
+            r['transfer_no']?.toString() ?? '-',
+            _formatDateStr(r['transfer_date']?.toString()),
+            r['warehouse_name']?.toString() ?? '-',
+            r['store_name']?.toString() ?? '-',
+            r['transferred_by']?.toString() ?? '-',
             'PHP ${_peso.format(_toDouble(r['total_value']))}',
           ],
           [2, 2, 2, 2, 2, 2],
@@ -833,6 +1267,47 @@ class _ReportsScreenState extends State<ReportsScreen> {
           alt,
         ),
       );
+    }
+
+    widgets.addAll([
+      pw.SizedBox(height: 16),
+      pw.Text(
+        'Transfer Item Breakdown',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
+      _pdfHeaderRow(
+        hCell,
+        ['Transfer No.', 'Code', 'Item Name', 'Qty', 'Unit Price', 'Subtotal'],
+        [2, 2, 4, 1, 2, 2],
+      ),
+    ]);
+
+    int itemIndex = 0;
+
+    for (final tr in rows) {
+      final items = _toList(tr['items']);
+
+      for (final it in items) {
+        widgets.add(
+          _pdfDataRow(
+            [
+              tr['transfer_no']?.toString() ?? '-',
+              it['product_code']?.toString() ?? '-',
+              _cleanItemName(it['item_description']),
+              _toDouble(it['quantity']).toStringAsFixed(0),
+              'PHP ${_peso.format(_toDouble(it['unit_price']))}',
+              'PHP ${_peso.format(_toDouble(it['subtotal']))}',
+            ],
+            [2, 2, 4, 1, 2, 2],
+            itemIndex,
+            dark,
+            alt,
+          ),
+        );
+
+        itemIndex++;
+      }
     }
 
     return widgets;
@@ -845,13 +1320,25 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor alt,
       ) {
     final rows = _toList(_data['rows']);
-    final total = _toDouble(_data['summary']?['total_refunded']);
+    final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
+
+    final total = _toDouble(summary['total_refunded']);
+    final count = _toInt(summary['count'] ?? rows.length);
+    final totalItems = _toDouble(summary['total_items']);
 
     final widgets = <pw.Widget>[
       _pdfSummaryRow([
+        ['Refunds', '$count'],
+        ['Total Items', totalItems.toStringAsFixed(0)],
         ['Total Refunded', 'PHP ${_peso.format(total)}'],
       ]),
-      pw.SizedBox(height: 12),
+      pw.SizedBox(height: 14),
+
+      pw.Text(
+        'Refund Summary',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
       _pdfHeaderRow(
         hCell,
         ['#', 'Txn No.', 'Type', 'Store', 'Original Cashier', 'Processed By', 'Amount'],
@@ -861,15 +1348,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     for (int i = 0; i < rows.length; i++) {
       final r = rows[i];
+
       widgets.add(
         _pdfDataRow(
           [
             '#${_toInt(r['refund_id'])}',
-            r['transaction_no'] as String? ?? '-',
-            r['refund_type'] as String? ?? '-',
-            r['store_name'] as String? ?? '-',
-            r['original_cashier'] as String? ?? '-',
-            r['processed_by'] as String? ?? '-',
+            r['transaction_no']?.toString() ?? '-',
+            r['refund_type']?.toString() ?? '-',
+            r['store_name']?.toString() ?? '-',
+            r['original_cashier']?.toString() ?? '-',
+            r['processed_by']?.toString() ?? '-',
             'PHP ${_peso.format(_toDouble(r['total_amount']))}',
           ],
           [1, 2, 1, 2, 2, 2, 2],
@@ -878,6 +1366,48 @@ class _ReportsScreenState extends State<ReportsScreen> {
           alt,
         ),
       );
+    }
+
+    widgets.addAll([
+      pw.SizedBox(height: 16),
+      pw.Text(
+        'Refund Item Breakdown',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
+      _pdfHeaderRow(
+        hCell,
+        ['Refund #', 'Code', 'Item Name', 'Qty', 'Unit Price', 'Subtotal', 'Status'],
+        [1, 2, 4, 1, 2, 2, 2],
+      ),
+    ]);
+
+    int itemIndex = 0;
+
+    for (final refund in rows) {
+      final items = _toList(refund['items']);
+
+      for (final item in items) {
+        widgets.add(
+          _pdfDataRow(
+            [
+              '#${_toInt(refund['refund_id'])}',
+              item['product_code']?.toString() ?? '-',
+              _cleanItemName(item['item_name']),
+              _toDouble(item['quantity']).toStringAsFixed(0),
+              'PHP ${_peso.format(_toDouble(item['unit_price']))}',
+              'PHP ${_peso.format(_toDouble(item['subtotal']))}',
+              item['status']?.toString() ?? '-',
+            ],
+            [1, 2, 4, 1, 2, 2, 2],
+            itemIndex,
+            dark,
+            alt,
+          ),
+        );
+
+        itemIndex++;
+      }
     }
 
     return widgets;
@@ -890,13 +1420,25 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor alt,
       ) {
     final rows = _toList(_data['rows']);
-    final total = _toDouble(_data['summary']?['total_loss']);
+    final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
+
+    final totalLoss = _toDouble(summary['total_loss']);
+    final totalItems = _toDouble(summary['total_items']);
+    final count = _toInt(summary['count'] ?? rows.length);
 
     final widgets = <pw.Widget>[
       _pdfSummaryRow([
-        ['Total Loss', 'PHP ${_peso.format(total)}'],
+        ['Disposals', '$count'],
+        ['Total Items', totalItems.toStringAsFixed(0)],
+        ['Total Loss', 'PHP ${_peso.format(totalLoss)}'],
       ]),
-      pw.SizedBox(height: 12),
+      pw.SizedBox(height: 14),
+
+      pw.Text(
+        'Disposal Summary',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
       _pdfHeaderRow(
         hCell,
         ['Date', 'Warehouse', 'Reason', 'Disposed By', 'Items', 'Total Loss'],
@@ -906,13 +1448,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     for (int i = 0; i < rows.length; i++) {
       final r = rows[i];
+
       widgets.add(
         _pdfDataRow(
           [
-            _formatDateStr(r['disposal_date'] as String?),
-            r['warehouse_name'] as String? ?? '-',
-            r['reason'] as String? ?? '-',
-            r['disposed_by'] as String? ?? '-',
+            _formatDateStr(r['disposal_date']?.toString()),
+            r['store_name']?.toString() ?? '-',
+            r['reason']?.toString() ?? '-',
+            r['disposed_by']?.toString() ?? '-',
             '${_toInt(r['item_count'])}',
             'PHP ${_peso.format(_toDouble(r['total_loss']))}',
           ],
@@ -922,6 +1465,47 @@ class _ReportsScreenState extends State<ReportsScreen> {
           alt,
         ),
       );
+    }
+
+    widgets.addAll([
+      pw.SizedBox(height: 16),
+      pw.Text(
+        'Disposal Item Breakdown',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
+      _pdfHeaderRow(
+        hCell,
+        ['Date', 'Code', 'Item Name', 'Qty', 'Unit Price', 'Subtotal'],
+        [2, 2, 4, 1, 2, 2],
+      ),
+    ]);
+
+    int itemIndex = 0;
+
+    for (final disposal in rows) {
+      final items = _toList(disposal['items']);
+
+      for (final item in items) {
+        widgets.add(
+          _pdfDataRow(
+            [
+              _formatDateStr(disposal['disposal_date']?.toString()),
+              item['product_code']?.toString() ?? '-',
+              _cleanItemName(item['item_description'] ?? item['item_name']),
+              _toDouble(item['quantity']).toStringAsFixed(0),
+              'PHP ${_peso.format(_toDouble(item['unit_price']))}',
+              'PHP ${_peso.format(_toDouble(item['subtotal']))}',
+            ],
+            [2, 2, 4, 1, 2, 2],
+            itemIndex,
+            dark,
+            alt,
+          ),
+        );
+
+        itemIndex++;
+      }
     }
 
     return widgets;
@@ -934,8 +1518,24 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor alt,
       ) {
     final rows = _toList(_data['all']);
+    final counts = Map<String, dynamic>.from(_data['counts'] as Map? ?? {});
+    final threshold = _toInt(_data['threshold']);
 
     final widgets = <pw.Widget>[
+      _pdfSummaryRow([
+        ['Threshold', '$threshold units'],
+        ['Warehouse Alerts', '${_toInt(counts['warehouse'])}'],
+        ['Store Alerts', '${_toInt(counts['store'])}'],
+        ['Total Alerts', '${_toInt(counts['total'])}'],
+      ]),
+      pw.SizedBox(height: 14),
+
+      pw.Text(
+        'Low Stock Items',
+        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+      ),
+      pw.SizedBox(height: 6),
+
       _pdfHeaderRow(
         hCell,
         ['Source', 'Location', 'Code', 'Description', 'Qty', 'Unit Price'],
@@ -945,13 +1545,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     for (int i = 0; i < rows.length; i++) {
       final r = rows[i];
+
       widgets.add(
         _pdfDataRow(
           [
-            r['source'] as String? ?? '-',
-            r['location_name'] as String? ?? '-',
-            r['product_code'] as String? ?? '-',
-            r['item_description'] as String? ?? '-',
+            r['source']?.toString() ?? '-',
+            r['location_name']?.toString() ?? '-',
+            r['product_code']?.toString() ?? '-',
+            _cleanItemName(r['item_description']),
             '${_toInt(r['quantity'])}',
             'PHP ${_peso.format(_toDouble(r['unit_price']))}',
           ],
@@ -1010,17 +1611,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
       List<int> flexes,
       ) {
     return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-      decoration: const pw.BoxDecoration(
-        color: PdfColor.fromInt(0xFF2E3192),
-        borderRadius: pw.BorderRadius.all(pw.Radius.circular(4)),
+      decoration: pw.BoxDecoration(
+        color: PdfColors.black,
+        border: pw.Border.all(color: PdfColors.black, width: 0.7),
       ),
       child: pw.Row(
         children: List.generate(
           headers.length,
               (i) => pw.Expanded(
             flex: flexes[i],
-            child: hCell(headers[i]),
+            child: pw.Container(
+              padding: const pw.EdgeInsets.all(8),
+              child: hCell(headers[i]),
+            ),
           ),
         ),
       ),
@@ -1204,6 +1807,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ReportType.dailySales,
       ReportType.salesPerClerk,
       ReportType.refund,
+      ReportType.disposal,
+      ReportType.badOrder,
     ].contains(_selected);
 
     final showWarehouse = [
@@ -1393,6 +1998,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         return _DisposalView(data: _data);
       case ReportType.lowStock:
         return _LowStockView(data: _data, threshold: _threshold);
+      case ReportType.badOrder:
+        return _BadOrderView(data: _data);
     }
   }
 }
@@ -1518,7 +2125,7 @@ class _DailySalesView extends StatelessWidget {
             rows: top.map((item) {
               return [
                 item['product_code'] as String? ?? '-',
-                item['item_name'] as String? ?? '-',
+                _cleanItemName(item['item_name']),
                 '${_toDouble(item['total_qty']).toStringAsFixed(0)}',
                 '₱${_peso.format(_toDouble(item['total_revenue']))}',
               ];
@@ -1638,7 +2245,10 @@ class _TransferView extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = themeNotifier.theme;
     final rows = _toList(data['rows']);
-    final grand = _toDouble(data['grand_total']);
+    final summary = Map<String, dynamic>.from(data['summary'] as Map? ?? {});
+    final grand = _toDouble(summary['grand_total'] ?? data['grand_total']);
+    final transferCount = _toInt(summary['transfer_count'] ?? rows.length);
+    final totalItems = _toInt(summary['total_items']);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1649,9 +2259,15 @@ class _TransferView extends StatelessWidget {
           children: [
             _SummaryCard(
               label: 'Transfers',
-              value: '${rows.length}',
+              value: '$transferCount',
               color: t.purple,
               icon: Icons.swap_horiz_rounded,
+            ),
+            _SummaryCard(
+              label: 'Items Transferred',
+              value: '$totalItems',
+              color: t.green,
+              icon: Icons.inventory_2_rounded,
             ),
             _SummaryCard(
               label: 'Total Value',
@@ -1776,7 +2392,7 @@ class _TransferView extends StatelessWidget {
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
-                                it['item_description'] as String? ?? '-',
+                                _cleanItemName(it['item_description']),
                                 style: TextStyle(
                                   color: t.textHi,
                                   fontSize: 12,
@@ -1950,7 +2566,7 @@ class _DisposalView extends StatelessWidget {
           t: t,
           headers: const [
             'Date',
-            'Warehouse',
+            'Store Name',
             'Reason',
             'Disposed By',
             'Items',
@@ -1968,7 +2584,7 @@ class _DisposalView extends StatelessWidget {
           rows: rows.map((r) {
             return [
               _formatDateStr(r['disposal_date'] as String?),
-              r['warehouse_name'] as String? ?? '-',
+              r['store_name'] as String? ?? '-',
               r['reason'] as String? ?? '-',
               r['disposed_by'] as String? ?? '-',
               '${_toInt(r['item_count'])}',
@@ -2103,7 +2719,7 @@ class _LowStockView extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        r['item_description'] as String? ?? '-',
+                        _cleanItemName(r['item_description']),
                         style: TextStyle(
                           color: t.textHi,
                           fontSize: 13,
@@ -2693,6 +3309,185 @@ String _formatDateStr(String? raw) {
     return _dateFmt.format(DateTime.parse(raw));
   } catch (_) {
     return raw;
+  }
+}
+
+class _BadOrderView extends StatelessWidget {
+  final Map<String, dynamic> data;
+
+  const _BadOrderView({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = themeNotifier.theme;
+    final rows = _toList(data['rows']);
+    final summary = Map<String, dynamic>.from(data['summary'] as Map? ?? {});
+
+    final count = _toInt(summary['count'] ?? rows.length);
+    final totalQty = _toDouble(summary['total_qty']);
+    final totalAmount = _toDouble(summary['total_amount']);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _SummaryCard(
+              label: 'Bad Orders',
+              value: '$count',
+              color: t.purple,
+              icon: Icons.inventory_2_rounded,
+            ),
+            _SummaryCard(
+              label: 'Total Qty',
+              value: totalQty.toStringAsFixed(0),
+              color: t.green,
+              icon: Icons.format_list_numbered_rounded,
+            ),
+            _SummaryCard(
+              label: 'Total Amount',
+              value: '₱${_peso.format(totalAmount)}',
+              color: t.red,
+              icon: Icons.trending_down_rounded,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        ...rows.map((r) {
+          final items = _toList(r['items']);
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                margin: const EdgeInsets.only(bottom: 2),
+                decoration: BoxDecoration(
+                  color: t.surface,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                  border: Border.all(color: t.purple.withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      r['bo_no']?.toString() ?? '-',
+                      style: TextStyle(
+                        color: t.purple,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    _StatusBadge(
+                      r['status']?.toString() ?? '',
+                      color: t.purple,
+                    ),
+                    const Spacer(),
+                    Text(
+                      '₱${_peso.format(_toDouble(r['total_amount']))}',
+                      style: TextStyle(
+                        color: t.textHi,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: t.bg,
+                  border: Border.all(color: t.purple.withOpacity(0.15)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.store_rounded, size: 13, color: t.textLo),
+                    const SizedBox(width: 6),
+                    Text(
+                      r['store_name']?.toString() ?? '-',
+                      style: TextStyle(color: t.textLo, fontSize: 12),
+                    ),
+                    const SizedBox(width: 16),
+                    Icon(Icons.person_rounded, size: 13, color: t.textLo),
+                    const SizedBox(width: 4),
+                    Text(
+                      r['created_by']?.toString() ?? '-',
+                      style: TextStyle(color: t.textLo, fontSize: 12),
+                    ),
+                    const Spacer(),
+                    Text(
+                      _formatDateStr(r['created_at']?.toString()),
+                      style: TextStyle(color: t.textLo, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              if (items.isNotEmpty)
+                Container(
+                  decoration: BoxDecoration(
+                    color: t.bg.withOpacity(0.5),
+                    border: Border.all(color: t.purple.withOpacity(0.15)),
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(12),
+                    ),
+                  ),
+                  child: Column(
+                    children: items.asMap().entries.map((e) {
+                      final it = e.value;
+
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                        decoration: BoxDecoration(
+                          border: e.key < items.length - 1
+                              ? Border(bottom: BorderSide(color: t.border))
+                              : null,
+                        ),
+                        child: Row(
+                          children: [
+                            Text(
+                              it['product_code']?.toString() ?? '-',
+                              style: TextStyle(
+                                color: t.purple,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _cleanItemName(it['item_description']),
+                                style: TextStyle(color: t.textHi, fontSize: 12),
+                              ),
+                            ),
+                            Text(
+                              '${_toDouble(it['quantity']).toStringAsFixed(0)} pcs',
+                              style: TextStyle(color: t.textLo, fontSize: 11),
+                            ),
+                            const SizedBox(width: 16),
+                            Text(
+                              '₱${_peso.format(_toDouble(it['subtotal']))}',
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              const SizedBox(height: 12),
+            ],
+          );
+        }),
+        const SizedBox(height: 16),
+      ],
+    );
   }
 }
 
