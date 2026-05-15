@@ -10,6 +10,9 @@ import 'inventory_screen.dart';
 import 'reports_screen.dart';
 import '../Utils/app_theme.dart';
 import '../login_screen.dart';
+import 'supplier_management_screen.dart';
+import 'location_management_screen.dart';
+import 'promo_management_screen.dart';
 
 // ── Palette ───────────────────────────────────────────────────────────────
 AppTheme get _t => themeNotifier.theme;
@@ -47,9 +50,16 @@ bool _sidebarOpen = false;
 const _allDestinations = [
   (icon: Icons.dashboard_rounded, label: 'Dashboard', permission: ''),
   (icon: Icons.inventory_2_rounded, label: 'Products', permission: 'PRODUCT_VIEW'),
+  (icon: Icons.business_rounded, label: 'Suppliers', permission: 'SUPPLIER_VIEW'),
   (icon: Icons.inventory_2_sharp, label: 'Inventory', permission: 'INVENTORY_VIEW'),
   (icon: Icons.receipt_long_rounded, label: 'Deliveries', permission: 'DELIVERY_VIEW'),
   (icon: Icons.report_outlined, label: 'Reports', permission: 'REPORT_VIEW'),
+  (icon: Icons.local_offer_rounded, label: 'Promos', permission: 'PROMOS'),
+  (
+  icon: Icons.store_mall_directory_rounded,
+  label: 'Locations',
+  permission: 'LOCATION_VIEW'
+  ),
   (icon: Icons.people_rounded, label: 'Users', permission: 'USER_VIEW'),
 ];
 
@@ -116,12 +126,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     switch (label) {
       case 'Products':
         return ProductManagementScreen(currentUser: widget.user);
+      case 'Suppliers':
+        return SupplierManagementScreen(currentUser: widget.user);
       case 'Inventory':
         return InventoryScreen(currentUser: widget.user);
       case 'Deliveries':
         return DeliveriesScreen(currentUser: widget.user);
+      case 'Locations':
+        return LocationManagementScreen(currentUser: widget.user);
       case 'Reports':
         return ReportsScreen(currentUser: widget.user);
+      case 'Promos':
+        return PromoManagementScreen(currentUser: widget.user);
       case 'Users':
         return UserManagementScreen(currentUser: widget.user);
       default:

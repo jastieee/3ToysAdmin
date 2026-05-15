@@ -17,9 +17,27 @@ final _peso = NumberFormat('#,##0.00', 'en_PH');
 final _dateFmt = DateFormat('MMM dd, yyyy');
 final _fileFmt = DateFormat('MMMdd_yyyy');
 
-int _page = 1;
-int _limit = 10;
 final List<int> _limitOptions = [10, 20, 50, 100];
+
+class ReportFilterState {
+  DateTime? dateFrom;
+  DateTime? dateTo;
+  int? storeId;
+  int? warehouseId;
+  int threshold;
+  int page;
+  int limit;
+
+  ReportFilterState({
+    this.dateFrom,
+    this.dateTo,
+    this.storeId,
+    this.warehouseId,
+    this.threshold = 10,
+    this.page = 1,
+    this.limit = 10,
+  });
+}
 
 double _toDouble(dynamic v) {
   if (v == null) return 0.0;
@@ -82,6 +100,7 @@ bool get _isWindows {
 enum ReportType {
   dailySales,
   salesPerClerk,
+  promoSales,
   transfer,
   refund,
   disposal,
@@ -93,6 +112,7 @@ extension ReportTypeExt on ReportType {
   String get label => switch (this) {
     ReportType.dailySales => 'Daily Sales Report',
     ReportType.salesPerClerk => 'Sales Per Clerk',
+    ReportType.promoSales => 'Promo Sales Report',
     ReportType.transfer => 'Warehouse Transfer Report',
     ReportType.refund => 'Refund Report',
     ReportType.disposal => 'Disposal Report',
@@ -103,6 +123,7 @@ extension ReportTypeExt on ReportType {
   String get apiKey => switch (this) {
     ReportType.dailySales => 'daily_sales',
     ReportType.salesPerClerk => 'sales_per_clerk',
+    ReportType.promoSales => 'promo_sales',
     ReportType.transfer => 'transfer',
     ReportType.refund => 'refund',
     ReportType.disposal => 'disposal',
@@ -113,6 +134,7 @@ extension ReportTypeExt on ReportType {
   IconData get icon => switch (this) {
     ReportType.dailySales => Icons.bar_chart_rounded,
     ReportType.salesPerClerk => Icons.people_rounded,
+    ReportType.promoSales => Icons.local_offer_rounded,
     ReportType.transfer => Icons.swap_horiz_rounded,
     ReportType.refund => Icons.assignment_return_rounded,
     ReportType.disposal => Icons.delete_sweep_rounded,
@@ -123,6 +145,7 @@ extension ReportTypeExt on ReportType {
   Color get color => switch (this) {
     ReportType.dailySales => AppColors.blue,
     ReportType.salesPerClerk => AppColors.green,
+    ReportType.promoSales => AppColors.teal,
     ReportType.transfer => AppColors.purple,
     ReportType.refund => AppColors.amber,
     ReportType.disposal => AppColors.orange,
@@ -175,11 +198,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
   String? _error;
   Map<String, dynamic> _data = {};
 
-  DateTime? _dateFrom;
-  DateTime? _dateTo;
-  int? _storeId;
-  int? _warehouseId;
-  int _threshold = 10;
+  final Map<ReportType, ReportFilterState> _filters = {
+    for (final type in ReportType.values) type: ReportFilterState(),
+  };
+
+  ReportFilterState get _filter => _filters[_selected]!;
 
   List<Map<String, dynamic>> _stores = [];
   List<Map<String, dynamic>> _warehouses = [];
@@ -231,6 +254,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         return 'REPORT_DAILY_SALES';
       case ReportType.salesPerClerk:
         return 'REPORT_SALES_PER_CLERK';
+      case ReportType.promoSales:
+        return 'REPORT_PROMO_SALES';
       case ReportType.transfer:
         return 'REPORT_WAREHOUSE_TRANSFER';
       case ReportType.refund:
@@ -258,6 +283,123 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return canViewReport(_selected);
   }
 
+  bool get _selectedHasItemBreakdown {
+    return [
+      ReportType.dailySales,
+      ReportType.promoSales,   // ← ADD
+      ReportType.transfer,
+      ReportType.refund,
+      ReportType.disposal,
+      ReportType.badOrder,
+    ].contains(_selected);
+  }
+
+  Future<void> _showReportExportOptions() async {
+    String format = 'pdf';
+    bool includeBreakdown = true;
+
+    await showDialog(
+      context: context,
+      builder: (_) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final t = themeNotifier.theme;
+
+            return AlertDialog(
+              backgroundColor: t.surface,
+              title: Text(
+                'Export Report',
+                style: TextStyle(
+                  color: t.textHi,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              content: SizedBox(
+                width: 370,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Format',
+                      style: TextStyle(
+                        color: t.textHi,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    RadioListTile<String>(
+                      value: 'pdf',
+                      groupValue: format,
+                      activeColor: t.blue,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      onChanged: (v) => setDialogState(() => format = v!),
+                      title: Text('PDF', style: TextStyle(color: t.textHi)),
+                    ),
+                    RadioListTile<String>(
+                      value: 'xlsx',
+                      groupValue: format,
+                      activeColor: t.green,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      onChanged: (v) => setDialogState(() => format = v!),
+                      title: Text('Excel', style: TextStyle(color: t.textHi)),
+                    ),
+                    if (_selectedHasItemBreakdown) ...[
+                      const Divider(height: 24),
+                      CheckboxListTile(
+                        value: includeBreakdown,
+                        activeColor: t.green,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        onChanged: (v) {
+                          setDialogState(() => includeBreakdown = v ?? false);
+                        },
+                        title: Text(
+                          'Include item breakdown',
+                          style: TextStyle(color: t.textHi),
+                        ),
+                        subtitle: Text(
+                          'Adds item-level rows when this report has item details.',
+                          style: TextStyle(color: t.textLo, fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text('Cancel', style: TextStyle(color: t.textLo)),
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: t.green,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    Navigator.pop(context);
+
+                    if (format == 'pdf') {
+                      await _exportPdf(includeBreakdown: includeBreakdown);
+                    } else {
+                      await _exportXlsx(includeBreakdown: includeBreakdown);
+                    }
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: const Text('Export'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _load() async {
     if (!canViewReport(_selected)) {
       setState(() {
@@ -274,20 +416,22 @@ class _ReportsScreenState extends State<ReportsScreen> {
     });
 
     try {
+      final f = _filter;
+
       final dfStr =
-      _dateFrom != null ? DateFormat('yyyy-MM-dd').format(_dateFrom!) : '';
+      f.dateFrom != null ? DateFormat('yyyy-MM-dd').format(f.dateFrom!) : '';
       final dtStr =
-      _dateTo != null ? DateFormat('yyyy-MM-dd').format(_dateTo!) : '';
+      f.dateTo != null ? DateFormat('yyyy-MM-dd').format(f.dateTo!) : '';
 
       final result = await _fetchReport(
         _selected,
         dateFrom: dfStr,
         dateTo: dtStr,
-        storeId: _storeId ?? 0,
-        warehouseId: _warehouseId ?? 0,
-        threshold: _threshold,
-        page: _page,
-        limit: _limit,
+        storeId: f.storeId ?? 0,
+        warehouseId: f.warehouseId ?? 0,
+        threshold: f.threshold,
+        page: f.page,
+        limit: f.limit,
       );
 
       if (!mounted) return;
@@ -318,17 +462,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
   void _selectReport(ReportType type) {
     setState(() {
       _selected = type;
-      _storeId = null;
-      _warehouseId = null;
       _data = {};
-      _page = 1;
     });
     _load();
   }
 
   Future<void> _pickDate({required bool isFrom, required AppTheme t}) async {
+    final f = _filter;
+
     final initial =
-    isFrom ? (_dateFrom ?? DateTime.now()) : (_dateTo ?? DateTime.now());
+    isFrom ? (f.dateFrom ?? DateTime.now()) : (f.dateTo ?? DateTime.now());
 
     final picked = await showDatePicker(
       context: context,
@@ -349,7 +492,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     if (picked == null) return;
 
-    setState(() => isFrom ? _dateFrom = picked : _dateTo = picked);
+    setState(() {
+      if (isFrom) {
+        f.dateFrom = picked;
+      } else {
+        f.dateTo = picked;
+      }
+      f.page = 1;
+    });
+
     _load();
   }
 
@@ -369,7 +520,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  Future<void> _exportXlsx() async {
+  Future<void> _exportXlsx({bool includeBreakdown = true}) async {
     try {
       final rows = _toList(
         _selected == ReportType.lowStock ? _data['all'] : _data['rows'],
@@ -378,6 +529,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final book = excel.Excel.createExcel();
       book.rename('Sheet1', 'Report');
       final sheet = book['Report'];
+
+      excel.Sheet? breakdownSheet;
+      if (includeBreakdown && _selectedHasItemBreakdown) {
+        breakdownSheet = book['Breakdown'];
+      }
 
       final titleStyle = excel.CellStyle(
         bold: true,
@@ -453,32 +609,48 @@ class _ReportsScreenState extends State<ReportsScreen> {
         verticalAlign: excel.VerticalAlign.Center,
       );
 
-      void setCell(int col, int row, excel.CellValue value, excel.CellStyle style) {
-        sheet.cell(excel.CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row))
+      void setCell(
+          excel.Sheet target,
+          int col,
+          int row,
+          excel.CellValue value,
+          excel.CellStyle style,
+          ) {
+        target
+            .cell(
+          excel.CellIndex.indexByColumnRow(
+            columnIndex: col,
+            rowIndex: row,
+          ),
+        )
           ..value = value
           ..cellStyle = style;
       }
 
-      void writeTitle(int lastCol) {
-        sheet.merge(
+      void writeTitle(excel.Sheet target, int lastCol, String title) {
+        target.merge(
           excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
           excel.CellIndex.indexByColumnRow(columnIndex: lastCol, rowIndex: 0),
         );
-        setCell(0, 0, excel.TextCellValue("THREE E'S TOYS"), titleStyle);
-        sheet.setRowHeight(0, 28);
 
-        sheet.merge(
+        setCell(target, 0, 0, excel.TextCellValue("THREE E'S TOYS"), titleStyle);
+        target.setRowHeight(0, 28);
+
+        target.merge(
           excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 1),
           excel.CellIndex.indexByColumnRow(columnIndex: lastCol, rowIndex: 1),
         );
-        setCell(0, 1, excel.TextCellValue(_selected.label), subtitleStyle);
-        sheet.setRowHeight(1, 20);
 
-        sheet.merge(
+        setCell(target, 0, 1, excel.TextCellValue(title), subtitleStyle);
+        target.setRowHeight(1, 20);
+
+        target.merge(
           excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 2),
           excel.CellIndex.indexByColumnRow(columnIndex: lastCol, rowIndex: 2),
         );
+
         setCell(
+          target,
           0,
           2,
           excel.TextCellValue(
@@ -486,8 +658,27 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
           metaStyle,
         );
-        sheet.setRowHeight(2, 18);
-        sheet.setRowHeight(3, 8);
+
+        target.setRowHeight(2, 18);
+        target.setRowHeight(3, 8);
+      }
+
+      void writeHeader(
+          excel.Sheet target,
+          List<String> headers,
+          int rowIndex,
+          ) {
+        for (int c = 0; c < headers.length; c++) {
+          setCell(
+            target,
+            c,
+            rowIndex,
+            excel.TextCellValue(headers[c]),
+            headerStyle,
+          );
+        }
+
+        target.setRowHeight(rowIndex, 28);
       }
 
       List<String> headers = [];
@@ -497,105 +688,195 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
       switch (_selected) {
         case ReportType.dailySales:
-          headers = ['Date', 'Transactions', 'Customers', 'Gross', 'Refunds', 'Net Sales'];
+          headers = [
+            'Date',
+            'Transactions',
+            'Customers',
+            'Gross',
+            'Refunds',
+            'Net Sales',
+          ];
           rightCols = [3, 4, 5];
           centerCols = [1, 2];
-          dataRows = rows.map((r) => [
-            r['sale_date']?.toString() ?? '-',
-            _toInt(r['transaction_count']),
-            _toInt(r['unique_customers']),
-            _toDouble(r['gross_sales']),
-            _toDouble(r['refunds']),
-            _toDouble(r['net_sales']),
-          ]).toList();
+          dataRows = rows.map((r) {
+            return [
+              r['sale_date']?.toString() ?? '-',
+              _toInt(r['transaction_count']),
+              _toInt(r['unique_customers']),
+              _toDouble(r['gross_sales']),
+              _toDouble(r['refunds']),
+              _toDouble(r['net_sales']),
+            ];
+          }).toList();
           break;
 
         case ReportType.salesPerClerk:
-          headers = ['Clerk Name', 'Transactions', 'Gross', 'Refunds', 'Net Sales', 'Avg Sale'];
+          headers = [
+            'Clerk Name',
+            'Transactions',
+            'Gross',
+            'Refunds',
+            'Net Sales',
+            'Avg Sale',
+          ];
           rightCols = [2, 3, 4, 5];
           centerCols = [1];
-          dataRows = rows.map((r) => [
-            r['full_name']?.toString() ?? '-',
-            _toInt(r['transaction_count']),
-            _toDouble(r['gross_sales']),
-            _toDouble(r['refunds']),
-            _toDouble(r['net_sales']),
-            _toDouble(r['avg_sale']),
-          ]).toList();
+          dataRows = rows.map((r) {
+            return [
+              r['full_name']?.toString() ?? '-',
+              _toInt(r['transaction_count']),
+              _toDouble(r['gross_sales']),
+              _toDouble(r['refunds']),
+              _toDouble(r['net_sales']),
+              _toDouble(r['avg_sale']),
+            ];
+          }).toList();
+          break;
+
+        case ReportType.promoSales:
+          headers = [
+            'Promo No.', 'Promo Name', 'Supplier', 'Type',
+            'Date From', 'Date To', 'Status', 'Txns', 'Qty', 'Discount', 'Revenue',
+          ];
+          rightCols = [9, 10];
+          centerCols = [7, 8];
+          dataRows = rows.map((r) {
+            return [
+              r['promo_no']?.toString() ?? '-',
+              r['promo_name']?.toString() ?? '-',
+              r['supplier_name']?.toString() ?? '-',
+              r['calculation_name']?.toString() ?? '-',
+              _formatDateStr(r['date_from']?.toString()),
+              _formatDateStr(r['date_to']?.toString()),
+              r['promo_status']?.toString() ?? '-',
+              _toInt(r['transaction_count']),
+              _toDouble(r['total_qty']),
+              _toDouble(r['total_discount']),
+              _toDouble(r['total_revenue']),
+            ];
+          }).toList();
           break;
 
         case ReportType.transfer:
-          headers = ['Transfer No.', 'Date', 'Warehouse', 'Store', 'By', 'Value'];
+          headers = [
+            'Transfer No.',
+            'Date',
+            'Warehouse',
+            'Store',
+            'By',
+            'Value',
+          ];
           rightCols = [5];
-          dataRows = rows.map((r) => [
-            r['transfer_no']?.toString() ?? '-',
-            _formatDateStr(r['transfer_date']?.toString()),
-            r['warehouse_name']?.toString() ?? '-',
-            r['store_name']?.toString() ?? '-',
-            r['transferred_by']?.toString() ?? '-',
-            _toDouble(r['total_value']),
-          ]).toList();
+          dataRows = rows.map((r) {
+            return [
+              r['transfer_no']?.toString() ?? '-',
+              _formatDateStr(r['transfer_date']?.toString()),
+              r['warehouse_name']?.toString() ?? '-',
+              r['store_name']?.toString() ?? '-',
+              r['transferred_by']?.toString() ?? '-',
+              _toDouble(r['total_value']),
+            ];
+          }).toList();
           break;
 
         case ReportType.refund:
-          headers = ['Refund ID', 'Txn No.', 'Type', 'Store', 'Original Cashier', 'Processed By', 'Amount'];
+          headers = [
+            'Refund ID',
+            'Txn No.',
+            'Type',
+            'Store',
+            'Original Cashier',
+            'Processed By',
+            'Amount',
+          ];
           rightCols = [6];
           centerCols = [0];
-          dataRows = rows.map((r) => [
-            _toInt(r['refund_id']),
-            r['transaction_no']?.toString() ?? '-',
-            r['refund_type']?.toString() ?? '-',
-            r['store_name']?.toString() ?? '-',
-            r['original_cashier']?.toString() ?? '-',
-            r['processed_by']?.toString() ?? '-',
-            _toDouble(r['total_amount']),
-          ]).toList();
+          dataRows = rows.map((r) {
+            return [
+              _toInt(r['refund_id']),
+              r['transaction_no']?.toString() ?? '-',
+              r['refund_type']?.toString() ?? '-',
+              r['store_name']?.toString() ?? '-',
+              r['original_cashier']?.toString() ?? '-',
+              r['processed_by']?.toString() ?? '-',
+              _toDouble(r['total_amount']),
+            ];
+          }).toList();
           break;
 
         case ReportType.disposal:
-          headers = ['Date', 'Store', 'Reason', 'Disposed By', 'Items', 'Total Loss'];
+          headers = [
+            'Date',
+            'Store',
+            'Reason',
+            'Disposed By',
+            'Items',
+            'Total Loss',
+          ];
           rightCols = [5];
           centerCols = [4];
-          dataRows = rows.map((r) => [
-            _formatDateStr(r['disposal_date']?.toString()),
-            r['store_name']?.toString() ?? '-',
-            r['reason']?.toString() ?? '-',
-            r['disposed_by']?.toString() ?? '-',
-            _toInt(r['item_count']),
-            _toDouble(r['total_loss']),
-          ]).toList();
+          dataRows = rows.map((r) {
+            return [
+              _formatDateStr(r['disposal_date']?.toString()),
+              r['store_name']?.toString() ?? '-',
+              r['reason']?.toString() ?? '-',
+              r['disposed_by']?.toString() ?? '-',
+              _toInt(r['item_count']),
+              _toDouble(r['total_loss']),
+            ];
+          }).toList();
           break;
 
         case ReportType.lowStock:
-          headers = ['Source', 'Location', 'Code', 'Description', 'Qty', 'Unit Price'];
+          headers = [
+            'Source',
+            'Location',
+            'Code',
+            'Description',
+            'Qty',
+            'Unit Price',
+          ];
           rightCols = [5];
           centerCols = [4];
-          dataRows = rows.map((r) => [
-            r['source']?.toString() ?? '-',
-            r['location_name']?.toString() ?? '-',
-            r['product_code']?.toString() ?? '-',
-            _cleanItemName(r['item_description']),
-            _toInt(r['quantity']),
-            _toDouble(r['unit_price']),
-          ]).toList();
+          dataRows = rows.map((r) {
+            return [
+              r['source']?.toString() ?? '-',
+              r['location_name']?.toString() ?? '-',
+              r['product_code']?.toString() ?? '-',
+              _cleanItemName(r['item_description']),
+              _toInt(r['quantity']),
+              _toDouble(r['unit_price']),
+            ];
+          }).toList();
           break;
 
         case ReportType.badOrder:
-          headers = ['BO No.', 'Date', 'Store', 'Supplier', 'Created By', 'Items', 'Qty', 'Amount'];
+          headers = [
+            'BO No.',
+            'Date',
+            'Store',
+            'Supplier',
+            'Created By',
+            'Items',
+            'Qty',
+            'Amount',
+          ];
           rightCols = [7];
           centerCols = [5, 6];
-          dataRows = rows.map((r) => [
-            r['bo_no']?.toString() ?? '-',
-            _formatDateStr(r['created_at']?.toString()),
-            r['store_name']?.toString() ?? '-',
-            r['supplier_name']?.toString().isNotEmpty == true
-                ? r['supplier_name'].toString()
-                : '-',
-            r['created_by']?.toString() ?? '-',
-            _toInt(r['item_count']),
-            _toDouble(r['total_qty']),
-            _toDouble(r['total_amount']),
-          ]).toList();
+          dataRows = rows.map((r) {
+            return [
+              r['bo_no']?.toString() ?? '-',
+              _formatDateStr(r['created_at']?.toString()),
+              r['store_name']?.toString() ?? '-',
+              r['supplier_name']?.toString().isNotEmpty == true
+                  ? r['supplier_name'].toString()
+                  : '-',
+              r['created_by']?.toString() ?? '-',
+              _toInt(r['item_count']),
+              _toDouble(r['total_qty']),
+              _toDouble(r['total_amount']),
+            ];
+          }).toList();
           break;
       }
 
@@ -603,13 +884,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         sheet.setColumnWidth(c, c == 3 ? 35 : 20);
       }
 
-      writeTitle(headers.length - 1);
-
-      for (int c = 0; c < headers.length; c++) {
-        setCell(c, 4, excel.TextCellValue(headers[c]), headerStyle);
-      }
-
-      sheet.setRowHeight(4, 34);
+      writeTitle(sheet, headers.length - 1, _selected.label);
+      writeHeader(sheet, headers, 4);
 
       for (int r = 0; r < dataRows.length; r++) {
         final row = dataRows[r];
@@ -625,79 +901,524 @@ class _ReportsScreenState extends State<ReportsScreen> {
               : (isAlt ? rowAltStyle : rowStyle);
 
           if (value is int) {
-            setCell(c, rowIndex, excel.IntCellValue(value), style);
+            setCell(sheet, c, rowIndex, excel.IntCellValue(value), style);
           } else if (value is double) {
-            setCell(c, rowIndex, excel.DoubleCellValue(value), style);
+            setCell(sheet, c, rowIndex, excel.DoubleCellValue(value), style);
           } else {
-            setCell(c, rowIndex, excel.TextCellValue(value.toString()), style);
+            setCell(
+              sheet,
+              c,
+              rowIndex,
+              excel.TextCellValue(value.toString()),
+              style,
+            );
           }
         }
 
         sheet.setRowHeight(rowIndex, 20);
       }
 
-      if (_selected == ReportType.badOrder) {
-        int rowCursor = dataRows.length + 7;
+      if (includeBreakdown &&
+          _selectedHasItemBreakdown &&
+          breakdownSheet != null) {
+        switch (_selected) {
+          case ReportType.dailySales:
+            final itemRows = _toList(_data['all_items']);
 
-        void sectionTitle(String title) {
-          sheet.merge(
-            excel.CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: rowCursor),
-            excel.CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: rowCursor),
-          );
+            for (int c = 0; c < 4; c++) {
+              breakdownSheet.setColumnWidth(c, c == 1 ? 45 : 20);
+            }
 
-          setCell(0, rowCursor, excel.TextCellValue(title), titleStyle);
-          sheet.setRowHeight(rowCursor, 24);
-          rowCursor++;
-        }
+            writeTitle(
+              breakdownSheet,
+              3,
+              '${_selected.label} - Item Breakdown',
+            );
 
-        void itemHeader() {
-          final h = ['BO No.', 'Product Code', 'Item Name', 'Qty', 'Unit Price', 'Subtotal', 'Reason'];
+            writeHeader(
+              breakdownSheet,
+              ['Code', 'Item Name', 'Qty Sold', 'Revenue'],
+              4,
+            );
 
-          for (int c = 0; c < h.length; c++) {
-            setCell(c, rowCursor, excel.TextCellValue(h[c]), headerStyle);
-          }
-
-          sheet.setRowHeight(rowCursor, 28);
-          rowCursor++;
-        }
-
-        final boRows = _toList(_data['rows']);
-        final hasItems = boRows.any((r) => _toList(r['items']).isNotEmpty);
-
-        if (hasItems) {
-          rowCursor++;
-          sectionTitle('Bad Order Item Breakdown');
-          itemHeader();
-
-          int i = 0;
-
-          for (final bo in boRows) {
-            final items = _toList(bo['items']);
-
-            for (final item in items) {
+            for (int i = 0; i < itemRows.length; i++) {
+              final item = itemRows[i];
+              final row = i + 5;
               final isAlt = i.isOdd;
 
-              setCell(0, rowCursor, excel.TextCellValue(bo['bo_no']?.toString() ?? '-'), isAlt ? rowAltStyle : rowStyle);
-              setCell(1, rowCursor, excel.TextCellValue(item['product_code']?.toString() ?? '-'), isAlt ? rowAltStyle : rowStyle);
-              setCell(2, rowCursor, excel.TextCellValue(_cleanItemName(item['item_description'])), isAlt ? rowAltStyle : rowStyle);
-              setCell(3, rowCursor, excel.DoubleCellValue(_toDouble(item['quantity'])), isAlt ? centerAltStyle : centerStyle);
-              setCell(4, rowCursor, excel.DoubleCellValue(_toDouble(item['unit_price'])), isAlt ? rightAltStyle : rightStyle);
-              setCell(5, rowCursor, excel.DoubleCellValue(_toDouble(item['subtotal'])), isAlt ? rightAltStyle : rightStyle);
-              setCell(6, rowCursor, excel.TextCellValue(item['remarks']?.toString() ?? '-'), isAlt ? rowAltStyle : rowStyle);
+              setCell(
+                breakdownSheet,
+                0,
+                row,
+                excel.TextCellValue(item['product_code']?.toString() ?? '-'),
+                isAlt ? rowAltStyle : rowStyle,
+              );
 
-              sheet.setRowHeight(rowCursor, 20);
-              rowCursor++;
-              i++;
+              setCell(
+                breakdownSheet,
+                1,
+                row,
+                excel.TextCellValue(_cleanItemName(item['item_name'])),
+                isAlt ? rowAltStyle : rowStyle,
+              );
+
+              setCell(
+                breakdownSheet,
+                2,
+                row,
+                excel.DoubleCellValue(_toDouble(item['total_qty'])),
+                isAlt ? centerAltStyle : centerStyle,
+              );
+
+              setCell(
+                breakdownSheet,
+                3,
+                row,
+                excel.DoubleCellValue(_toDouble(item['total_revenue'])),
+                isAlt ? rightAltStyle : rightStyle,
+              );
             }
-          }
+            break;
+
+          case ReportType.promoSales:
+            for (int c = 0; c < 8; c++) {
+              breakdownSheet.setColumnWidth(c, c == 2 ? 45 : 20);
+            }
+
+            writeTitle(breakdownSheet, 7, '${_selected.label} - Item Breakdown');
+            writeHeader(breakdownSheet, [
+              'Promo No.', 'Product Code', 'Item Name',
+              'Orig Price', 'Promo Price', 'Qty Sold', 'Discount', 'Remaining',
+            ], 4);
+
+            int row = 5;
+            int i = 0;
+
+            for (final promo in rows) {
+              for (final item in _toList(promo['items'])) {
+                final isAlt = i.isOdd;
+                final remaining = item['promo_qty_remaining'];
+                final limit     = item['promo_qty_limit'];
+                final promoPrice = item['promo_price'];
+
+                setCell(breakdownSheet, 0, row,
+                    excel.TextCellValue(promo['promo_no']?.toString() ?? '-'),
+                    isAlt ? rowAltStyle : rowStyle);
+                setCell(breakdownSheet, 1, row,
+                    excel.TextCellValue(item['product_code']?.toString() ?? '-'),
+                    isAlt ? rowAltStyle : rowStyle);
+                setCell(breakdownSheet, 2, row,
+                    excel.TextCellValue(_cleanItemName(item['item_name'])),
+                    isAlt ? rowAltStyle : rowStyle);
+                setCell(breakdownSheet, 3, row,
+                    excel.DoubleCellValue(_toDouble(item['original_price'])),
+                    isAlt ? rightAltStyle : rightStyle);
+                setCell(breakdownSheet, 4, row,
+                    promoPrice != null
+                        ? excel.DoubleCellValue(_toDouble(promoPrice))
+                        : excel.TextCellValue('—'),
+                    isAlt ? rightAltStyle : rightStyle);
+                setCell(breakdownSheet, 5, row,
+                    excel.DoubleCellValue(_toDouble(item['qty_sold'])),
+                    isAlt ? centerAltStyle : centerStyle);
+                setCell(breakdownSheet, 6, row,
+                    excel.DoubleCellValue(_toDouble(item['total_discount'])),
+                    isAlt ? rightAltStyle : rightStyle);
+                setCell(breakdownSheet, 7, row,
+                    remaining != null
+                        ? excel.TextCellValue(
+                        '${(remaining as num).toStringAsFixed(0)} / ${(limit as num).toStringAsFixed(0)}')
+                        : excel.TextCellValue('—'),
+                    isAlt ? centerAltStyle : centerStyle);
+
+                row++;
+                i++;
+              }
+            }
+            break;
+          case ReportType.transfer:
+            for (int c = 0; c < 6; c++) {
+              breakdownSheet.setColumnWidth(c, c == 2 ? 45 : 20);
+            }
+
+            writeTitle(
+              breakdownSheet,
+              5,
+              '${_selected.label} - Item Breakdown',
+            );
+
+            writeHeader(
+              breakdownSheet,
+              [
+                'Transfer No.',
+                'Product Code',
+                'Item Name',
+                'Qty',
+                'Unit Price',
+                'Subtotal',
+              ],
+              4,
+            );
+
+            int row = 5;
+            int i = 0;
+
+            for (final tr in rows) {
+              for (final item in _toList(tr['items'])) {
+                final isAlt = i.isOdd;
+
+                setCell(
+                  breakdownSheet,
+                  0,
+                  row,
+                  excel.TextCellValue(tr['transfer_no']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  1,
+                  row,
+                  excel.TextCellValue(item['product_code']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  2,
+                  row,
+                  excel.TextCellValue(_cleanItemName(item['item_description'])),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  3,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['quantity'])),
+                  isAlt ? centerAltStyle : centerStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  4,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['unit_price'])),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  5,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['subtotal'])),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                row++;
+                i++;
+              }
+            }
+            break;
+
+          case ReportType.refund:
+            for (int c = 0; c < 7; c++) {
+              breakdownSheet.setColumnWidth(c, c == 2 ? 45 : 20);
+            }
+
+            writeTitle(
+              breakdownSheet,
+              6,
+              '${_selected.label} - Item Breakdown',
+            );
+
+            writeHeader(
+              breakdownSheet,
+              [
+                'Refund #',
+                'Product Code',
+                'Item Name',
+                'Qty',
+                'Unit Price',
+                'Subtotal',
+                'Status',
+              ],
+              4,
+            );
+
+            int row = 5;
+            int i = 0;
+
+            for (final refund in rows) {
+              for (final item in _toList(refund['items'])) {
+                final isAlt = i.isOdd;
+
+                setCell(
+                  breakdownSheet,
+                  0,
+                  row,
+                  excel.TextCellValue('#${_toInt(refund['refund_id'])}'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  1,
+                  row,
+                  excel.TextCellValue(item['product_code']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  2,
+                  row,
+                  excel.TextCellValue(_cleanItemName(item['item_name'])),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  3,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['quantity'])),
+                  isAlt ? centerAltStyle : centerStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  4,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['unit_price'])),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  5,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['subtotal'])),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  6,
+                  row,
+                  excel.TextCellValue(item['status']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                row++;
+                i++;
+              }
+            }
+            break;
+
+          case ReportType.disposal:
+            for (int c = 0; c < 6; c++) {
+              breakdownSheet.setColumnWidth(c, c == 2 ? 45 : 20);
+            }
+
+            writeTitle(
+              breakdownSheet,
+              5,
+              '${_selected.label} - Item Breakdown',
+            );
+
+            writeHeader(
+              breakdownSheet,
+              [
+                'Date',
+                'Product Code',
+                'Item Name',
+                'Qty',
+                'Unit Price',
+                'Subtotal',
+              ],
+              4,
+            );
+
+            int row = 5;
+            int i = 0;
+
+            for (final disposal in rows) {
+              for (final item in _toList(disposal['items'])) {
+                final isAlt = i.isOdd;
+
+                setCell(
+                  breakdownSheet,
+                  0,
+                  row,
+                  excel.TextCellValue(
+                    _formatDateStr(disposal['disposal_date']?.toString()),
+                  ),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  1,
+                  row,
+                  excel.TextCellValue(item['product_code']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  2,
+                  row,
+                  excel.TextCellValue(
+                    _cleanItemName(
+                      item['item_description'] ?? item['item_name'],
+                    ),
+                  ),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  3,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['quantity'])),
+                  isAlt ? centerAltStyle : centerStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  4,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['unit_price'])),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  5,
+                  row,
+                  excel.DoubleCellValue(
+                    _toDouble(item['subtotal'] ?? item['total_loss']),
+                  ),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                row++;
+                i++;
+              }
+            }
+            break;
+
+          case ReportType.badOrder:
+            for (int c = 0; c < 7; c++) {
+              breakdownSheet.setColumnWidth(c, c == 2 ? 45 : 20);
+            }
+
+            writeTitle(
+              breakdownSheet,
+              6,
+              '${_selected.label} - Item Breakdown',
+            );
+
+            writeHeader(
+              breakdownSheet,
+              [
+                'BO No.',
+                'Product Code',
+                'Item Name',
+                'Qty',
+                'Unit Price',
+                'Subtotal',
+                'Reason',
+              ],
+              4,
+            );
+
+            int row = 5;
+            int i = 0;
+
+            for (final bo in rows) {
+              for (final item in _toList(bo['items'])) {
+                final isAlt = i.isOdd;
+
+                setCell(
+                  breakdownSheet,
+                  0,
+                  row,
+                  excel.TextCellValue(bo['bo_no']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  1,
+                  row,
+                  excel.TextCellValue(item['product_code']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  2,
+                  row,
+                  excel.TextCellValue(_cleanItemName(item['item_description'])),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  3,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['quantity'])),
+                  isAlt ? centerAltStyle : centerStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  4,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['unit_price'])),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  5,
+                  row,
+                  excel.DoubleCellValue(_toDouble(item['subtotal'])),
+                  isAlt ? rightAltStyle : rightStyle,
+                );
+
+                setCell(
+                  breakdownSheet,
+                  6,
+                  row,
+                  excel.TextCellValue(item['remarks']?.toString() ?? '-'),
+                  isAlt ? rowAltStyle : rowStyle,
+                );
+
+                row++;
+                i++;
+              }
+            }
+            break;
+
+          case ReportType.salesPerClerk:
+          case ReportType.lowStock:
+          case ReportType.promoSales:
+            break;
         }
       }
 
-      final userProfile = Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
+      final userProfile =
+          Platform.environment['USERPROFILE'] ?? 'C:/Users/Default';
       final reportsDir = Directory('$userProfile/Documents/PO Reports');
-      if (!await reportsDir.exists()) await reportsDir.create(recursive: true);
 
-      final fileName = '${_selected.apiKey}_${_fileFmt.format(DateTime.now())}.xlsx';
+      if (!await reportsDir.exists()) {
+        await reportsDir.create(recursive: true);
+      }
+
+      final fileName =
+          '${_selected.apiKey}_${_fileFmt.format(DateTime.now())}.xlsx';
       final file = File('${reportsDir.path}/$fileName');
 
       final bytes = book.save();
@@ -708,6 +1429,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
       if (!mounted) return;
       _showExportSnack(file.path, 'XLSX');
     } catch (e) {
+      if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('XLSX failed: $e'),
@@ -716,11 +1439,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
       );
     }
   }
-  Future<void> _exportPdf() async {
+
+  Future<void> _exportPdf({bool includeBreakdown = true}) async {
     setState(() => _exportingPdf = true);
 
     try {
-      final path = await _buildPdf();
+      final path = await _buildPdf(includeBreakdown: includeBreakdown);
       _showExportSnack(path, 'PDF');
     } catch (e) {
       final t = themeNotifier.theme;
@@ -735,9 +1459,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
-  Future<String> _buildPdf() async {
+  Future<String> _buildPdf({bool includeBreakdown = true}) async {
     final pdf = pw.Document();
     final now = DateTime.now();
+    final f = _filter;
 
     const white = PdfColors.black;
     const dark = PdfColors.black;
@@ -746,12 +1471,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     String dateLabel = 'All Dates';
 
-    if (_dateFrom != null && _dateTo != null) {
-      dateLabel = '${_dateFmt.format(_dateFrom!)} - ${_dateFmt.format(_dateTo!)}';
-    } else if (_dateFrom != null) {
-      dateLabel = 'From ${_dateFmt.format(_dateFrom!)}';
-    } else if (_dateTo != null) {
-      dateLabel = 'Up to ${_dateFmt.format(_dateTo!)}';
+    if (f.dateFrom != null && f.dateTo != null) {
+      dateLabel = '${_dateFmt.format(f.dateFrom!)} - ${_dateFmt.format(f.dateTo!)}';
+    } else if (f.dateFrom != null) {
+      dateLabel = 'From ${_dateFmt.format(f.dateFrom!)}';
+    } else if (f.dateTo != null) {
+      dateLabel = 'Up to ${_dateFmt.format(f.dateTo!)}';
     }
 
     pw.Widget hCell(String text, {bool right = false, bool center = false}) {
@@ -855,26 +1580,28 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     pdf.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
+        pageFormat: PdfPageFormat.a4.landscape,
         margin: const pw.EdgeInsets.symmetric(horizontal: 36, vertical: 32),
         header: (_) => pw.Column(children: [banner(), pw.SizedBox(height: 12)]),
         footer: footer,
         build: (_) {
           switch (_selected) {
             case ReportType.dailySales:
-              return _buildDailySalesPdf(hCell, white, dark, alt);
+              return _buildDailySalesPdf(hCell, white, dark, alt, includeBreakdown);
             case ReportType.salesPerClerk:
               return _buildClerkSalesPdf(hCell, white, dark, alt);
+            case ReportType.promoSales:
+              return _buildPromoSalesPdf(hCell, white, dark, alt, includeBreakdown);
             case ReportType.transfer:
-              return _buildTransferPdf(hCell, white, dark, alt);
+              return _buildTransferPdf(hCell, white, dark, alt, includeBreakdown);
             case ReportType.refund:
-              return _buildRefundPdf(hCell, white, dark, alt);
+              return _buildRefundPdf(hCell, white, dark, alt, includeBreakdown);
             case ReportType.disposal:
-              return _buildDisposalPdf(hCell, white, dark, alt);
+              return _buildDisposalPdf(hCell, white, dark, alt, includeBreakdown);
             case ReportType.lowStock:
               return _buildLowStockPdf(hCell, white, dark, alt);
             case ReportType.badOrder:
-              return _buildBadOrderPdf(hCell, white, dark, alt);
+              return _buildBadOrderPdf(hCell, white, dark, alt, includeBreakdown);
           }
         },
       ),
@@ -894,11 +1621,105 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return file.path;
   }
 
+  List<pw.Widget> _buildPromoSalesPdf(
+      pw.Widget Function(String, {bool right, bool center}) hCell,
+      PdfColor white,
+      PdfColor dark,
+      PdfColor alt,
+      bool includeBreakdown,
+      ) {
+    final rows = _toList(_data['rows']);
+    final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
+
+    final promoCount    = _toInt(summary['promo_count']);
+    final totalQty      = _toDouble(summary['total_qty']);
+    final totalDiscount = _toDouble(summary['total_discount']);
+    final totalRevenue  = _toDouble(summary['total_revenue']);
+
+    final widgets = <pw.Widget>[
+      _pdfSummaryRow([
+        ['Promos Used',    '$promoCount'],
+        ['Total Qty',      totalQty.toStringAsFixed(0)],
+        ['Total Discount', 'PHP ${_peso.format(totalDiscount)}'],
+        ['Total Revenue',  'PHP ${_peso.format(totalRevenue)}'],
+      ]),
+      pw.SizedBox(height: 14),
+      pw.Text('Promo Sales Summary',
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+      pw.SizedBox(height: 6),
+      _pdfHeaderRow(hCell,
+        ['Promo No.', 'Promo Name', 'Supplier', 'Type', 'Date Range',
+          'Txns', 'Qty', 'Discount', 'Revenue'],
+        [2, 3, 2, 2, 3, 1, 1, 2, 2],
+      ),
+    ];
+
+    for (int i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      final dateRange =
+          '${_formatDateStr(r['date_from']?.toString())} – ${_formatDateStr(r['date_to']?.toString())}';
+
+      widgets.add(_pdfDataRow([
+        r['promo_no']?.toString() ?? '-',
+        r['promo_name']?.toString() ?? '-',
+        r['supplier_name']?.toString() ?? '-',
+        r['calculation_name']?.toString() ?? '-',
+        dateRange,
+        '${_toInt(r['transaction_count'])}',
+        _toDouble(r['total_qty']).toStringAsFixed(0),
+        'PHP ${_peso.format(_toDouble(r['total_discount']))}',
+        'PHP ${_peso.format(_toDouble(r['total_revenue']))}',
+      ], [2, 3, 2, 2, 3, 1, 1, 2, 2], i, dark, alt));
+    }
+
+    if (!includeBreakdown) return widgets;
+
+    widgets.addAll([
+      pw.SizedBox(height: 16),
+      pw.Text('Promo Item Breakdown',
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+      pw.SizedBox(height: 6),
+      _pdfHeaderRow(hCell,
+        ['Promo No.', 'Code', 'Item Name', 'Orig Price', 'Promo Price',
+          'Qty Sold', 'Discount', 'Remaining'],
+        [2, 2, 4, 2, 2, 1, 2, 2],
+      ),
+    ]);
+
+    int itemIndex = 0;
+    for (final promo in rows) {
+      for (final item in _toList(promo['items'])) {
+        final remaining = item['promo_qty_remaining'];
+        final limit     = item['promo_qty_limit'];
+        final promoPrice = item['promo_price'];
+
+        widgets.add(_pdfDataRow([
+          promo['promo_no']?.toString() ?? '-',
+          item['product_code']?.toString() ?? '-',
+          _cleanItemName(item['item_name']),
+          'PHP ${_peso.format(_toDouble(item['original_price']))}',
+          promoPrice != null
+              ? 'PHP ${_peso.format(_toDouble(promoPrice))}'
+              : '—',
+          _toDouble(item['qty_sold']).toStringAsFixed(0),
+          'PHP ${_peso.format(_toDouble(item['total_discount']))}',
+          remaining != null
+              ? '${(remaining as num).toStringAsFixed(0)} / ${(limit as num).toStringAsFixed(0)}'
+              : '—',
+        ], [2, 2, 4, 2, 2, 1, 2, 2], itemIndex, dark, alt));
+
+        itemIndex++;
+      }
+    }
+
+    return widgets;
+  }
   List<pw.Widget> _buildBadOrderPdf(
       pw.Widget Function(String, {bool right, bool center}) hCell,
       PdfColor white,
       PdfColor dark,
       PdfColor alt,
+      bool includeBreakdown,
       ) {
     final rows = _toList(_data['rows']);
     final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
@@ -946,6 +1767,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ),
       );
     }
+
+    if (!includeBreakdown) return widgets;
 
     widgets.addAll([
       pw.SizedBox(height: 16),
@@ -997,6 +1820,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor white,
       PdfColor dark,
       PdfColor alt,
+      bool includeBreakdown,
       ) {
     final rows = _toList(_data['rows']);
     final top = _toList(_data['top_products']);
@@ -1050,6 +1874,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ),
       );
     }
+
+    if (!includeBreakdown) return widgets;
 
     if (top.isNotEmpty) {
       widgets.addAll([
@@ -1221,6 +2047,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor white,
       PdfColor dark,
       PdfColor alt,
+      bool includeBreakdown,
       ) {
     final rows = _toList(_data['rows']);
     final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
@@ -1268,6 +2095,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ),
       );
     }
+
+    if (!includeBreakdown) return widgets;
 
     widgets.addAll([
       pw.SizedBox(height: 16),
@@ -1318,6 +2147,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor white,
       PdfColor dark,
       PdfColor alt,
+      bool includeBreakdown,
       ) {
     final rows = _toList(_data['rows']);
     final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
@@ -1367,6 +2197,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ),
       );
     }
+
+    if (!includeBreakdown) return widgets;
 
     widgets.addAll([
       pw.SizedBox(height: 16),
@@ -1418,6 +2250,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       PdfColor white,
       PdfColor dark,
       PdfColor alt,
+      bool includeBreakdown,
       ) {
     final rows = _toList(_data['rows']);
     final summary = Map<String, dynamic>.from(_data['summary'] as Map? ?? {});
@@ -1466,6 +2299,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ),
       );
     }
+
+    if (!includeBreakdown) return widgets;
 
     widgets.addAll([
       pw.SizedBox(height: 16),
@@ -1750,51 +2585,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
 
           if (canExportReports)
-            Row(
-              children: [
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: t.textHi,
-                    foregroundColor: t.bg,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                  ),
-                  onPressed: _exportingPdf ? null : _exportPdf,
-                  icon: _exportingPdf
-                      ? SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: t.bg,
-                    ),
-                  )
-                      : const Icon(Icons.picture_as_pdf_rounded, size: 16),
-                  label: const Text('PDF', style: TextStyle(fontSize: 13)),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: t.green,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: t.green,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                  ),
-                  onPressed: _exportXlsx,
-                  icon: const Icon(Icons.table_chart_rounded, size: 16),
-                  label: const Text('XLSX', style: TextStyle(fontSize: 13)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
                 ),
-              ],
+              ),
+              onPressed: _showReportExportOptions,
+              icon: const Icon(Icons.file_download_rounded, size: 16),
+              label: const Text('Export', style: TextStyle(fontSize: 13)),
             ),
         ],
       ),
@@ -1802,10 +2607,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Widget _buildFilterBar(AppTheme t) {
+    final f = _filter;
     final showDates = true;
     final showStore = [
       ReportType.dailySales,
       ReportType.salesPerClerk,
+      ReportType.promoSales,   // ← ADD
+
       ReportType.refund,
       ReportType.disposal,
       ReportType.badOrder,
@@ -1827,28 +2635,34 @@ class _ReportsScreenState extends State<ReportsScreen> {
           if (showDates) ...[
             _DateChip(
               t: t,
-              label: _dateFrom != null
-                  ? 'From: ${_dateFmt.format(_dateFrom!)}'
+              label: f.dateFrom != null
+                  ? 'From: ${_dateFmt.format(f.dateFrom!)}'
                   : 'Date From',
-              active: _dateFrom != null,
+              active: f.dateFrom != null,
               onTap: () => _pickDate(isFrom: true, t: t),
-              onClear: _dateFrom != null
+              onClear: f.dateFrom != null
                   ? () {
-                setState(() => _dateFrom = null);
+                setState(() {
+                  f.dateFrom = null;
+                  f.page = 1;
+                });
                 _load();
               }
                   : null,
             ),
             _DateChip(
               t: t,
-              label: _dateTo != null
-                  ? 'To: ${_dateFmt.format(_dateTo!)}'
+              label: f.dateTo != null
+                  ? 'To: ${_dateFmt.format(f.dateTo!)}'
                   : 'Date To',
-              active: _dateTo != null,
+              active: f.dateTo != null,
               onTap: () => _pickDate(isFrom: false, t: t),
-              onClear: _dateTo != null
+              onClear: f.dateTo != null
                   ? () {
-                setState(() => _dateTo = null);
+                setState(() {
+                  f.dateTo = null;
+                  f.page = 1;
+                });
                 _load();
               }
                   : null,
@@ -1857,7 +2671,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           if (showStore && _stores.isNotEmpty)
             _FilterDropdown<int>(
               t: t,
-              value: _storeId ?? 0,
+              value: f.storeId ?? 0,
               items: [0, ..._stores.map((s) => _toInt(s['store_id']))],
               labelOf: (id) {
                 if (id == 0) return 'All Stores';
@@ -1870,14 +2684,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 return address.isNotEmpty ? '$name – $address' : name;
               },
               onChanged: (v) {
-                setState(() => _storeId = v == 0 ? null : v);
+                setState(() {
+                  f.storeId = v == 0 ? null : v;
+                  f.page = 1;
+                });
                 _load();
               },
             ),
           if (showWarehouse && _warehouses.isNotEmpty)
             _FilterDropdown<int>(
               t: t,
-              value: _warehouseId ?? 0,
+              value: f.warehouseId ?? 0,
               items: [
                 0,
                 ..._warehouses.map((w) => _toInt(w['warehouse_id'])),
@@ -1891,26 +2708,34 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 return wh['warehouse_name'] as String? ?? 'Warehouse $id';
               },
               onChanged: (v) {
-                setState(() => _warehouseId = v == 0 ? null : v);
+                setState(() {
+                  f.warehouseId = v == 0 ? null : v;
+                  f.page = 1;
+                });
                 _load();
               },
             ),
           if (showThreshold)
             _ThresholdChip(
               t: t,
-              value: _threshold,
+              value: f.threshold,
               onChanged: (v) {
-                setState(() => _threshold = v);
+                setState(() {
+                  f.threshold = v;
+                  f.page = 1;
+                });
                 _load();
               },
             ),
           GestureDetector(
             onTap: () {
               setState(() {
-                _dateFrom = null;
-                _dateTo = null;
-                _storeId = null;
-                _warehouseId = null;
+                f.dateFrom = null;
+                f.dateTo = null;
+                f.storeId = null;
+                f.warehouseId = null;
+                f.threshold = 10;
+                f.page = 1;
               });
               _load();
             },
@@ -1961,18 +2786,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
             _buildReportBody(),
             const SizedBox(height: 12),
             _ReportPagination(
-              page: _page,
-              limit: _limit,
+              page: _filter.page,
+              limit: _filter.limit,
               total: _toInt(_data['total']),
               limitOptions: _limitOptions,
               onPageChanged: (p) {
-                setState(() => _page = p);
+                setState(() => _filter.page = p);
                 _load();
               },
               onLimitChanged: (l) {
                 setState(() {
-                  _limit = l;
-                  _page = 1;
+                  _filter.limit = l;
+                  _filter.page = 1;
                 });
                 _load();
               },
@@ -1990,6 +2815,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         return _DailySalesView(data: _data);
       case ReportType.salesPerClerk:
         return _SalesPerClerkView(data: _data);
+      case ReportType.promoSales:
+        return _PromoSalesView(data: _data);
       case ReportType.transfer:
         return _TransferView(data: _data);
       case ReportType.refund:
@@ -1997,7 +2824,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       case ReportType.disposal:
         return _DisposalView(data: _data);
       case ReportType.lowStock:
-        return _LowStockView(data: _data, threshold: _threshold);
+        return _LowStockView(data: _data, threshold: _filter.threshold);
       case ReportType.badOrder:
         return _BadOrderView(data: _data);
     }
@@ -2278,98 +3105,208 @@ class _TransferView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
+
+        if (rows.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: t.border),
+            ),
+            child: Center(
+              child: Text(
+                'No transfer found for the selected filters.',
+                style: TextStyle(color: t.textLo, fontSize: 13),
+              ),
+            ),
+          ),
+
         ...rows.map((r) {
           final items = _toList(r['items']);
+          final transferNo = r['transfer_no']?.toString() ?? '-';
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                margin: const EdgeInsets.only(bottom: 2),
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(12)),
-                  border: Border.all(color: t.purple.withOpacity(0.3)),
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.purple.withOpacity(0.25)),
+            ),
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                dividerColor: Colors.transparent,
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+              ),
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
                 ),
-                child: Row(
+                childrenPadding: EdgeInsets.zero,
+                iconColor: t.purple,
+                collapsedIconColor: t.textLo,
+                title: Row(
                   children: [
                     Text(
-                      r['transfer_no'] as String? ?? '-',
+                      transferNo,
                       style: TextStyle(
                         color: t.purple,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     _StatusBadge(
-                      r['status'] as String? ?? '',
+                      r['status']?.toString() ?? '',
                       color: t.purple,
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.green.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: t.green.withOpacity(0.25)),
+                      ),
+                      child: Text(
+                        '${items.length} item${items.length == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          color: t.green,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warehouse_rounded, size: 13, color: t.textLo),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          r['warehouse_name']?.toString() ?? '-',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: t.textLo, fontSize: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Icon(Icons.arrow_forward_rounded, size: 13, color: t.purple),
+                      const SizedBox(width: 10),
+                      Icon(Icons.store_rounded, size: 13, color: t.textLo),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          r['store_name']?.toString() ?? '-',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: t.textLo, fontSize: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        _formatDateStr(r['transfer_date']?.toString()),
+                        style: TextStyle(color: t.textLo, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
                     Text(
                       '₱${_peso.format(_toDouble(r['total_value']))}',
                       style: TextStyle(
                         color: t.textHi,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
+                    const SizedBox(height: 2),
+                    Icon(Icons.expand_more_rounded, color: t.textLo),
                   ],
                 ),
-              ),
-              Container(
-                padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(
-                  color: t.bg,
-                  border: Border.all(color: t.purple.withOpacity(0.15)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.warehouse_rounded, size: 13, color: t.textLo),
-                    const SizedBox(width: 6),
-                    Text(
-                      r['warehouse_name'] as String? ?? '-',
-                      style: TextStyle(color: t.textLo, fontSize: 12),
+                children: [
+                  if (items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'No items found in this transfer.',
+                        style: TextStyle(color: t.textLo, fontSize: 12),
+                      ),
+                    )
+                  else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      color: t.purple.withOpacity(0.08),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              'Code',
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 5,
+                            child: Text(
+                              'Item Name',
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 1,
+                            child: Text(
+                              'Qty',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              'Subtotal',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(width: 16),
-                    Icon(Icons.arrow_forward_rounded,
-                        size: 13, color: t.purple),
-                    const SizedBox(width: 6),
-                    Icon(Icons.store_rounded, size: 13, color: t.textLo),
-                    const SizedBox(width: 4),
-                    Text(
-                      r['store_name'] as String? ?? '-',
-                      style: TextStyle(color: t.textLo, fontSize: 12),
-                    ),
-                    const Spacer(),
-                    Text(
-                      _formatDateStr(r['transfer_date'] as String?),
-                      style: TextStyle(color: t.textLo, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-              if (items.isNotEmpty)
-                Container(
-                  decoration: BoxDecoration(
-                    color: t.bg.withOpacity(0.5),
-                    border: Border.all(color: t.purple.withOpacity(0.15)),
-                    borderRadius: const BorderRadius.vertical(
-                      bottom: Radius.circular(12),
-                    ),
-                  ),
-                  child: Column(
-                    children: items.asMap().entries.map((e) {
+                    ...items.asMap().entries.map((e) {
                       final it = e.value;
+
                       return Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 8,
+                          horizontal: 16,
+                          vertical: 10,
                         ),
                         decoration: BoxDecoration(
                           color: e.key.isOdd
@@ -2381,16 +3318,19 @@ class _TransferView extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            Text(
-                              it['product_code'] as String? ?? '-',
-                              style: TextStyle(
-                                color: t.purple,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                it['product_code']?.toString() ?? '-',
+                                style: TextStyle(
+                                  color: t.purple,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 12),
                             Expanded(
+                              flex: 5,
                               child: Text(
                                 _cleanItemName(it['item_description']),
                                 style: TextStyle(
@@ -2399,38 +3339,45 @@ class _TransferView extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            Text(
-                              '${_toDouble(it['quantity']).toStringAsFixed(0)} units',
-                              style: TextStyle(
-                                color: t.textLo,
-                                fontSize: 11,
+                            Expanded(
+                              flex: 1,
+                              child: Text(
+                                _toDouble(it['quantity']).toStringAsFixed(0),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: t.textLo,
+                                  fontSize: 12,
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 16),
-                            Text(
-                              '₱${_peso.format(_toDouble(it['subtotal']))}',
-                              style: TextStyle(
-                                color: t.textHi,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                '₱${_peso.format(_toDouble(it['subtotal']))}',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: t.textHi,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       );
-                    }).toList(),
-                  ),
-                ),
-              const SizedBox(height: 12),
-            ],
+                    }),
+                  ],
+                ],
+              ),
+            ),
           );
         }),
+
         const SizedBox(height: 16),
       ],
     );
   }
 }
-
 class _RefundView extends StatelessWidget {
   final Map<String, dynamic> data;
 
@@ -3354,143 +4301,687 @@ class _BadOrderView extends StatelessWidget {
             ),
           ],
         ),
+
         const SizedBox(height: 20),
+
+        if (rows.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: t.border),
+            ),
+            child: Center(
+              child: Text(
+                'No bad order records found.',
+                style: TextStyle(color: t.textLo, fontSize: 13),
+              ),
+            ),
+          ),
+
         ...rows.map((r) {
           final items = _toList(r['items']);
+          final boNo = r['bo_no']?.toString() ?? '-';
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                margin: const EdgeInsets.only(bottom: 2),
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                  border: Border.all(color: t.purple.withOpacity(0.3)),
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.purple.withOpacity(0.25)),
+            ),
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                dividerColor: Colors.transparent,
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+              ),
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
                 ),
-                child: Row(
+                childrenPadding: EdgeInsets.zero,
+                iconColor: t.purple,
+                collapsedIconColor: t.textLo,
+
+                title: Row(
                   children: [
                     Text(
-                      r['bo_no']?.toString() ?? '-',
+                      boNo,
                       style: TextStyle(
                         color: t.purple,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(width: 12),
+
+                    const SizedBox(width: 10),
+
                     _StatusBadge(
                       r['status']?.toString() ?? '',
                       color: t.purple,
                     ),
-                    const Spacer(),
-                    Text(
-                      '₱${_peso.format(_toDouble(r['total_amount']))}',
-                      style: TextStyle(
-                        color: t.textHi,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+
+                    const SizedBox(width: 10),
+
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.green.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: t.green.withOpacity(0.25),
+                        ),
+                      ),
+                      child: Text(
+                        '${items.length} item${items.length == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          color: t.green,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(
-                  color: t.bg,
-                  border: Border.all(color: t.purple.withOpacity(0.15)),
+
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Icon(Icons.store_rounded,
+                          size: 13, color: t.textLo),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          r['store_name']?.toString() ?? '-',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: t.textLo,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(width: 14),
+
+                      Icon(Icons.person_rounded,
+                          size: 13, color: t.textLo),
+                      const SizedBox(width: 5),
+
+                      Flexible(
+                        child: Text(
+                          r['created_by']?.toString() ?? '-',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: t.textLo,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+
+                      const Spacer(),
+
+                      Text(
+                        _formatDateStr(r['created_at']?.toString()),
+                        style: TextStyle(
+                          color: t.textLo,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(
+
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Icon(Icons.store_rounded, size: 13, color: t.textLo),
-                    const SizedBox(width: 6),
                     Text(
-                      r['store_name']?.toString() ?? '-',
-                      style: TextStyle(color: t.textLo, fontSize: 12),
+                      '₱${_peso.format(_toDouble(r['total_amount']))}',
+                      style: TextStyle(
+                        color: t.textHi,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    const SizedBox(width: 16),
-                    Icon(Icons.person_rounded, size: 13, color: t.textLo),
-                    const SizedBox(width: 4),
-                    Text(
-                      r['created_by']?.toString() ?? '-',
-                      style: TextStyle(color: t.textLo, fontSize: 12),
-                    ),
-                    const Spacer(),
-                    Text(
-                      _formatDateStr(r['created_at']?.toString()),
-                      style: TextStyle(color: t.textLo, fontSize: 11),
-                    ),
+                    const SizedBox(height: 2),
+                    Icon(Icons.expand_more_rounded, color: t.textLo),
                   ],
                 ),
-              ),
-              if (items.isNotEmpty)
-                Container(
-                  decoration: BoxDecoration(
-                    color: t.bg.withOpacity(0.5),
-                    border: Border.all(color: t.purple.withOpacity(0.15)),
-                    borderRadius: const BorderRadius.vertical(
-                      bottom: Radius.circular(12),
+
+                children: [
+                  if (items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'No items found in this bad order.',
+                        style: TextStyle(
+                          color: t.textLo,
+                          fontSize: 12,
+                        ),
+                      ),
+                    )
+                  else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      color: t.purple.withOpacity(0.08),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              'Code',
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+
+                          Expanded(
+                            flex: 5,
+                            child: Text(
+                              'Item Name',
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+
+                          Expanded(
+                            flex: 1,
+                            child: Text(
+                              'Qty',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+
+                          Expanded(
+                            flex: 2,
+                            child: Text(
+                              'Subtotal',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                color: t.textHi,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    children: items.asMap().entries.map((e) {
+
+                    ...items.asMap().entries.map((e) {
                       final it = e.value;
 
                       return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
+                          color: e.key.isOdd
+                              ? Colors.white.withOpacity(0.02)
+                              : Colors.transparent,
                           border: e.key < items.length - 1
-                              ? Border(bottom: BorderSide(color: t.border))
+                              ? Border(
+                            bottom: BorderSide(color: t.border),
+                          )
                               : null,
                         ),
                         child: Row(
                           children: [
-                            Text(
-                              it['product_code']?.toString() ?? '-',
-                              style: TextStyle(
-                                color: t.purple,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
                             Expanded(
+                              flex: 2,
                               child: Text(
-                                _cleanItemName(it['item_description']),
-                                style: TextStyle(color: t.textHi, fontSize: 12),
+                                it['product_code']?.toString() ?? '-',
+                                style: TextStyle(
+                                  color: t.purple,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                            Text(
-                              '${_toDouble(it['quantity']).toStringAsFixed(0)} pcs',
-                              style: TextStyle(color: t.textLo, fontSize: 11),
+
+                            Expanded(
+                              flex: 5,
+                              child: Text(
+                                _cleanItemName(
+                                  it['item_description'],
+                                ),
+                                style: TextStyle(
+                                  color: t.textHi,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ),
-                            const SizedBox(width: 16),
-                            Text(
-                              '₱${_peso.format(_toDouble(it['subtotal']))}',
-                              style: TextStyle(
-                                color: t.textHi,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+
+                            Expanded(
+                              flex: 1,
+                              child: Text(
+                                _toDouble(it['quantity'])
+                                    .toStringAsFixed(0),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: t.textLo,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                '₱${_peso.format(_toDouble(it['subtotal']))}',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: t.textHi,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       );
-                    }).toList(),
-                  ),
-                ),
-              const SizedBox(height: 12),
-            ],
+                    }),
+                  ],
+                ],
+              ),
+            ),
           );
         }),
+
         const SizedBox(height: 16),
       ],
     );
   }
 }
 
+class _PromoSalesView extends StatelessWidget {
+  final Map<String, dynamic> data;
+
+  const _PromoSalesView({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = themeNotifier.theme;
+    final rows = _toList(data['rows']);
+    final summary = Map<String, dynamic>.from(data['summary'] as Map? ?? {});
+
+    final promoCount  = _toInt(summary['promo_count']);
+    final totalQty    = _toDouble(summary['total_qty']);
+    final totalDiscount = _toDouble(summary['total_discount']);
+    final totalRevenue  = _toDouble(summary['total_revenue']);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _SummaryCard(
+              label: 'Promos Used',
+              value: '$promoCount',
+              color: t.teal,
+              icon: Icons.local_offer_rounded,
+            ),
+            _SummaryCard(
+              label: 'Total Qty Sold',
+              value: totalQty.toStringAsFixed(0),
+              color: t.green,
+              icon: Icons.format_list_numbered_rounded,
+            ),
+            _SummaryCard(
+              label: 'Total Discount',
+              value: '₱${_peso.format(totalDiscount)}',
+              color: t.amber,
+              icon: Icons.discount_rounded,
+            ),
+            _SummaryCard(
+              label: 'Total Revenue',
+              value: '₱${_peso.format(totalRevenue)}',
+              color: t.blue,
+              icon: Icons.payments_rounded,
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 20),
+
+        if (rows.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: t.border),
+            ),
+            child: Center(
+              child: Text(
+                'No promo sales found for the selected filters.',
+                style: TextStyle(color: t.textLo, fontSize: 13),
+              ),
+            ),
+          ),
+
+        ...rows.map((r) {
+          final items = _toList(r['items']);
+          final promoName = r['promo_name']?.toString() ?? '-';
+          final promoNo   = r['promo_no']?.toString() ?? '-';
+          final status    = r['promo_status']?.toString() ?? '';
+          final supplier  = r['supplier_name']?.toString() ?? '-';
+          final calcName  = r['calculation_name']?.toString() ?? 'Promo Price';
+          final dateFrom  = _formatDateStr(r['date_from']?.toString());
+          final dateTo    = _formatDateStr(r['date_to']?.toString());
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.teal.withOpacity(0.25)),
+            ),
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                dividerColor: Colors.transparent,
+                splashColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+              ),
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(
+                    horizontal: 16, vertical: 6),
+                childrenPadding: EdgeInsets.zero,
+                iconColor: t.teal,
+                collapsedIconColor: t.textLo,
+
+                title: Row(
+                  children: [
+                    Text(
+                      promoNo,
+                      style: TextStyle(
+                        color: t.teal,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    _StatusBadge(status, color: t.teal),
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: t.green.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: t.green.withOpacity(0.25)),
+                      ),
+                      child: Text(
+                        '${items.length} product${items.length == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          color: t.green,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        promoName,
+                        style: TextStyle(
+                          color: t.textHi,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(Icons.business_rounded,
+                              size: 12, color: t.textLo),
+                          const SizedBox(width: 4),
+                          Text(
+                            supplier,
+                            style: TextStyle(
+                                color: t.textLo, fontSize: 11),
+                          ),
+                          const SizedBox(width: 12),
+                          Icon(Icons.tag_rounded,
+                              size: 12, color: t.textLo),
+                          const SizedBox(width: 4),
+                          Text(
+                            calcName,
+                            style: TextStyle(
+                                color: t.textLo, fontSize: 11),
+                          ),
+                          const SizedBox(width: 12),
+                          Icon(Icons.date_range_rounded,
+                              size: 12, color: t.textLo),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$dateFrom – $dateTo',
+                            style: TextStyle(
+                                color: t.textLo, fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '₱${_peso.format(_toDouble(r['total_revenue']))}',
+                      style: TextStyle(
+                        color: t.textHi,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '−₱${_peso.format(_toDouble(r['total_discount']))}',
+                      style: TextStyle(color: t.amber, fontSize: 10),
+                    ),
+                  ],
+                ),
+
+                children: [
+                  if (items.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'No product breakdown available.',
+                        style: TextStyle(color: t.textLo, fontSize: 12),
+                      ),
+                    )
+                  else ...[
+                    // Header row
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      color: t.teal.withOpacity(0.08),
+                      child: Row(
+                        children: [
+                          Expanded(flex: 2, child: Text('Code',
+                              style: TextStyle(color: t.textHi,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700))),
+                          Expanded(flex: 4, child: Text('Item Name',
+                              style: TextStyle(color: t.textHi,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700))),
+                          Expanded(flex: 2, child: Text('Orig Price',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(color: t.textHi,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700))),
+                          Expanded(flex: 2, child: Text('Promo Price',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(color: t.textHi,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700))),
+                          Expanded(flex: 1, child: Text('Qty',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: t.textHi,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700))),
+                          Expanded(flex: 2, child: Text('Discount',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(color: t.textHi,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700))),
+                          Expanded(flex: 2, child: Text('Remaining',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: t.textHi,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700))),
+                        ],
+                      ),
+                    ),
+
+                    // Item rows
+                    ...items.asMap().entries.map((e) {
+                      final it = e.value;
+                      final remaining = it['promo_qty_remaining'];
+                      final limit     = it['promo_qty_limit'];
+                      final promoPrice = it['promo_price'];
+
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: e.key.isOdd
+                              ? Colors.white.withOpacity(0.02)
+                              : Colors.transparent,
+                          border: e.key < items.length - 1
+                              ? Border(
+                              bottom: BorderSide(color: t.border))
+                              : null,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                it['product_code']?.toString() ?? '-',
+                                style: TextStyle(
+                                    color: t.teal,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 4,
+                              child: Text(
+                                _cleanItemName(it['item_name']),
+                                style: TextStyle(
+                                    color: t.textHi, fontSize: 12),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                '₱${_peso.format(_toDouble(it['original_price']))}',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                    color: t.textLo, fontSize: 12),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                promoPrice != null
+                                    ? '₱${_peso.format(_toDouble(promoPrice))}'
+                                    : '—',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                    color: t.green,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 1,
+                              child: Text(
+                                _toDouble(it['qty_sold'])
+                                    .toStringAsFixed(0),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                    color: t.textLo, fontSize: 12),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                '₱${_peso.format(_toDouble(it['total_discount']))}',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                    color: t.amber, fontSize: 12),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                remaining != null
+                                    ? '${(remaining as num).toStringAsFixed(0)} / ${(limit as num).toStringAsFixed(0)}'
+                                    : '—',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: remaining != null &&
+                                      (remaining as num) <= 0
+                                      ? t.red
+                                      : t.textLo,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }),
+
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+}
 class _ReportPagination extends StatelessWidget {
   final int page;
   final int limit;

@@ -20,6 +20,9 @@ class ENV {
   static const String PENDING_ITEMS_URL = "$API_BASE_URL/pending_items.php";
   static const String IMPORT_PRODUCTS_URL = "$API_BASE_URL/import_products.php";
   static const String IMPORT_WAREHOUSE_INVENTORY_URL = "$API_BASE_URL/import_warehouse_inventory.php";
+  static const String SUPPLIERS_URL = "$API_BASE_URL/suppliers.php";
+  static const String PROMOS_URL = "$API_BASE_URL/promos.php";
+  static const String IMPORT_PRODUCT_UNITS_URL = '$API_BASE_URL/import_product_units.php';
 
 
 }

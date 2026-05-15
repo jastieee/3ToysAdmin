@@ -376,6 +376,7 @@ class DBService {
 
 
 
+
   /// Add (or upsert) a stock entry.
   /// [target] = 'warehouse' or 'store'
   Future<DBResult> addInventoryEntry({
@@ -481,5 +482,370 @@ class DBService {
         'reason': reason,
         'items': items,
       });
+
+
+  // ── SUPPLIERS ────────────────────────────────────────────────────────────
+
+  Future<DBResult> fetchSuppliers({String search = ''}) async {
+    try {
+      final params = <String, String>{};
+      if (search.isNotEmpty) params['search'] = search;
+
+      final uri = Uri.parse(ENV.SUPPLIERS_URL)
+          .replace(queryParameters: params.isEmpty ? null : params);
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Suppliers: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } catch (e) {
+      return DBResult(success: false, message: 'Suppliers error: $e');
+    }
+  }
+
+  Future<DBResult> createSupplier({
+    required String supplierCode,
+    required String supplierName,
+    String? contactPerson,
+    String? contactNumber,
+    String? email,
+    String? address,
+    String status = 'ACTIVE',
+    int performedBy = 0,
+  }) =>
+      _post(ENV.SUPPLIERS_URL, {
+        'supplier_code': supplierCode,
+        'supplier_name': supplierName,
+        'contact_person': contactPerson ?? '',
+        'contact_number': contactNumber ?? '',
+        'email': email ?? '',
+        'address': address ?? '',
+        'status': status,
+        'performed_by': performedBy,
+      });
+
+  Future<DBResult> updateSupplier({
+    required dynamic supplierId,
+    required String supplierCode,
+    required String supplierName,
+    String? contactPerson,
+    String? contactNumber,
+    String? email,
+    String? address,
+    String status = 'ACTIVE',
+    int performedBy = 0,
+  }) =>
+      _request('PUT', ENV.SUPPLIERS_URL, {
+        'supplier_id': supplierId,
+        'supplier_code': supplierCode,
+        'supplier_name': supplierName,
+        'contact_person': contactPerson ?? '',
+        'contact_number': contactNumber ?? '',
+        'email': email ?? '',
+        'address': address ?? '',
+        'status': status,
+        'performed_by': performedBy,
+      });
+
+  Future<DBResult> deleteSupplier({
+    required dynamic supplierId,
+    int performedBy = 0,
+  }) =>
+      _request('DELETE', ENV.SUPPLIERS_URL, {
+        'supplier_id': supplierId,
+        'performed_by': performedBy,
+      });
+
+  // ── DELIVERIES ───────────────────────────────────────────────────────────
+
+  Future<DBResult> fetchDeliveries({
+    String search = '',
+    String dateFrom = '',
+    String dateTo = '',
+    String status = '',
+    int warehouseId = 0,
+    int supplierId = 0,
+    int page = 1,
+    int limit = 20,
+    String supplierSearch = '',
+  }) async {
+    try {
+      final params = <String, String>{
+        'view': 'list',
+        'page': '$page',
+        'limit': '$limit',
+      };
+
+      if (search.isNotEmpty) params['search'] = search;
+      if (dateFrom.isNotEmpty) params['date_from'] = dateFrom;
+      if (dateTo.isNotEmpty) params['date_to'] = dateTo;
+      if (status.isNotEmpty) params['status'] = status;
+      if (warehouseId > 0) params['warehouse_id'] = '$warehouseId';
+      if (supplierId > 0) params['supplier_id'] = '$supplierId';
+      if (supplierSearch.isNotEmpty) {
+        params['supplier_search'] = supplierSearch;
+      }
+
+      final uri = Uri.parse(ENV.DELIVERIES_URL).replace(queryParameters: params);
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Deliveries: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } catch (e) {
+      return DBResult(success: false, message: 'Deliveries error: $e');
+    }
+  }
+
+  Future<DBResult> fetchDeliveryDetails({
+    required int deliveryId,
+  }) async {
+    try {
+      final uri = Uri.parse(ENV.DELIVERIES_URL).replace(
+        queryParameters: {
+          'view': 'detail',
+          'delivery_id': '$deliveryId',
+        },
+      );
+
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Delivery details: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } catch (e) {
+      return DBResult(success: false, message: 'Delivery detail error: $e');
+    }
+  }
+
+  Future<DBResult> fetchStoresWarehouses() async {
+    try {
+      final response = await http
+          .get(Uri.parse(ENV.STORES_WAREHOUSES_URL))
+          .timeout(const Duration(seconds: 30));
+
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } catch (e) {
+      return DBResult(success: false, message: 'Error: $e');
+    }
+  }
+
+  Future<DBResult> saveLocation({
+    required String type,
+    required String name,
+    required String address,
+    int? id,
+  }) {
+    final body = {
+      'type': type,
+      'name': name,
+      'address': address,
+      if (id != null) 'id': id,
+    };
+
+    return id == null
+        ? _request('POST', ENV.STORES_WAREHOUSES_URL, body)
+        : _request('PUT', ENV.STORES_WAREHOUSES_URL, body);
+  }
+
+  Future<DBResult> deleteLocation({
+    required String type,
+    required int id,
+  }) {
+    return _request('DELETE', ENV.STORES_WAREHOUSES_URL, {
+      'type': type,
+      'id': id,
+    });
+  }
+
+  // ── PROMO MANAGEMENT ─────────────────────────────────────────────────────
+
+  Future<DBResult> fetchPromos({
+    String search = '',
+    String status = '',
+    int supplierId = 0,
+    int storeId = 0,
+    String dateFrom = '',
+    String dateTo = '',
+    int page = 1,
+    int limit = 20,
+  }) async {
+    try {
+      final params = <String, String>{
+        'action': 'list',
+        'page': '$page',
+        'limit': '$limit',
+      };
+      if (search.isNotEmpty) params['search'] = search;
+      if (status.isNotEmpty && status != 'ALL') params['status'] = status;
+      if (supplierId > 0) params['supplier_id'] = '$supplierId';
+      if (storeId > 0) params['store_id'] = '$storeId';
+      if (dateFrom.isNotEmpty) params['date_from'] = dateFrom;
+      if (dateTo.isNotEmpty) params['date_to'] = dateTo;
+
+      final uri = Uri.parse(ENV.PROMOS_URL).replace(queryParameters: params);
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(success: false, message: 'Promos: unexpected server response (HTTP ${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(success: decoded['success'] == true, message: decoded['message'] ?? '', data: decoded);
+    } catch (e) {
+      return DBResult(success: false, message: 'Promos error: $e');
+    }
+  }
+
+  Future<DBResult> fetchPromoRefs() async {
+    try {
+      final uri = Uri.parse(ENV.PROMOS_URL).replace(queryParameters: {'action': 'refs'});
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(success: false, message: 'Promo references: unexpected server response (HTTP ${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(success: decoded['success'] == true, message: decoded['message'] ?? '', data: decoded);
+    } catch (e) {
+      return DBResult(success: false, message: 'Promo references error: $e');
+    }
+  }
+
+
+  Future<DBResult> fetchPromoDetail({required int promoId}) async {
+    try {
+      final uri = Uri.parse(ENV.PROMOS_URL).replace(queryParameters: {
+        'action': 'detail',
+        'promo_id': '$promoId',
+      });
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(success: false, message: 'Promo detail: unexpected server response (HTTP ${response.statusCode}).');
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(success: decoded['success'] == true, message: decoded['message'] ?? '', data: decoded);
+    } catch (e) {
+      return DBResult(success: false, message: 'Promo detail error: $e');
+    }
+  }
+
+
+// ── REPLACE this existing method ─────────────────────────────────────
+  Future<DBResult> searchPromoProducts({
+    String search = '',
+    int limit = 30,
+    int deliveryId = 0, // NEW: when > 0, only return products in that delivery
+  }) async {
+    try {
+      final params = <String, String>{
+        'action': 'products',
+        'search': search,
+        'limit': '$limit',
+      };
+      if (deliveryId > 0) params['delivery_id'] = '$deliveryId';
+
+      final uri = Uri.parse(ENV.PROMOS_URL).replace(queryParameters: params);
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Promo products: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } catch (e) {
+      return DBResult(success: false, message: 'Promo product search error: $e');
+    }
+  }
+
+// ── ADD this new method ──────────────────────────────────────────────
+  Future<DBResult> fetchPromoDeliveries({
+    int supplierId = 0,
+    int limit = 50,
+  }) async {
+    try {
+      final params = <String, String>{
+        'action': 'deliveries',
+        'limit': '$limit',
+      };
+      if (supplierId > 0) params['supplier_id'] = '$supplierId';
+
+      final uri = Uri.parse(ENV.PROMOS_URL).replace(queryParameters: params);
+      final response = await http.get(uri).timeout(const Duration(seconds: 30));
+      final ct = response.headers['content-type'] ?? '';
+      if (!ct.contains('application/json')) {
+        return DBResult(
+          success: false,
+          message: 'Promo deliveries: unexpected server response (HTTP ${response.statusCode}).',
+        );
+      }
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      return DBResult(
+        success: decoded['success'] == true,
+        message: decoded['message'] ?? '',
+        data: decoded,
+      );
+    } catch (e) {
+      return DBResult(success: false, message: 'Promo deliveries error: $e');
+    }
+  }
+  Future<DBResult> createPromo(Map<String, dynamic> promo) => _post(ENV.PROMOS_URL, promo);
+
+  Future<DBResult> updatePromo(Map<String, dynamic> promo) => _request('PUT', ENV.PROMOS_URL, promo);
+
+  Future<DBResult> cancelPromo({required int promoId, int userId = 0}) =>
+      _request('DELETE', ENV.PROMOS_URL, {'promo_id': promoId, 'user_id': userId});
+
 }
 

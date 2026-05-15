@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:file_picker/file_picker.dart';
 import 'dart:convert';
 import '../DB/env.dart';
+import 'inventory_screen.dart';
 
 // ── Palette ───────────────────────────────────────────────────────────────
 AppTheme get _t => themeNotifier.theme;
@@ -374,6 +375,7 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     }
   }
 
+
   void _snack(String msg, {bool error = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -385,6 +387,112 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
     );
   }
 
+  Future<void> _importProductUnits() async {
+    if (!canManageUom) {
+      _snack('You do not have permission to import UOM.', error: true);
+      return;
+    }
+
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['csv', 'xlsx'],
+      withData: kIsWeb,
+    );
+
+    if (result == null || result.files.isEmpty) return;
+
+    try {
+      final file = result.files.single;
+
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse(ENV.IMPORT_PRODUCT_UNITS_URL),
+      );
+
+      request.fields['performed_by'] = _currentUserId.toString();
+
+      if (kIsWeb) {
+        final bytes = file.bytes;
+        if (bytes == null) {
+          _snack('Unable to read file.', error: true);
+          return;
+        }
+
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: file.name,
+          ),
+        );
+      } else {
+        final path = file.path;
+        if (path == null || path.isEmpty) {
+          _snack('Invalid file.', error: true);
+          return;
+        }
+
+        request.files.add(
+          await http.MultipartFile.fromPath('file', path),
+        );
+      }
+
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+      final respData = jsonDecode(response.body);
+
+      if (response.statusCode == 200 && respData['success'] == true) {
+        final inserted = _toInt(respData['inserted']);
+        final updated = _toInt(respData['updated']);
+        final skipped = _toInt(respData['skipped']);
+        final errors = (respData['errors'] as List?) ?? [];
+
+        _snack(
+          'UOM import done: $inserted inserted, $updated updated, $skipped skipped.',
+        );
+
+        await _load();
+
+        if (errors.isNotEmpty && mounted) {
+          showDialog(
+            context: context,
+            builder: (_) => AlertDialog(
+              backgroundColor: _surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              title: Text(
+                'UOM Import Result',
+                style: TextStyle(
+                  color: _textHi,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Text(
+                    errors.join('\n'),
+                    style: TextStyle(color: _textLo, fontSize: 13),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text('Close', style: TextStyle(color: _blue)),
+                ),
+              ],
+            ),
+          );
+        }
+      } else {
+        _snack(respData['message'] ?? 'UOM import failed.', error: true);
+      }
+    } catch (e) {
+      _snack('UOM import failed: $e', error: true);
+    }
+  }
   // ── UI ───────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
@@ -429,6 +537,18 @@ class _ProductManagementScreenState extends State<ProductManagementScreen> {
                     onPressed: _importProducts,
                     icon: const Icon(Icons.upload_file_rounded, size: 18),
                     label: const Text('Import'),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (canManageUom) ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _green,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: _importProductUnits,
+                    icon: const Icon(Icons.straighten_rounded, size: 18),
+                    label: const Text('Import UOM'),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -719,7 +839,7 @@ class _TableRow extends StatelessWidget {
           Expanded(
             flex: 6,
             child: Text(
-              _toStr(product['item_description']).trim(),
+              cleanItemName(product['item_description']),
               style: TextStyle(color: _textHi, fontSize: 13),
               overflow: TextOverflow.ellipsis,
             ),
@@ -798,7 +918,7 @@ class _ProductCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final code = _toStr(product['product_code']);
-    final desc = _toStr(product['item_description']).trim();
+    final desc = cleanItemName(product['item_description']);
     final unitPrice = _toDouble(product['unit_price']);
     final uom = _toStr(product['uom']).trim().isEmpty
         ? 'PCS'
@@ -905,7 +1025,7 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
         ? 'PCS'
         : _toStr(widget.existing?['uom']).trim().toUpperCase(),
   );
-  late final _descCtrl = TextEditingController(text: _toStr(widget.existing?['item_description']).trim());
+  late final _descCtrl = TextEditingController(text: _cleanItemName(widget.existing?['item_description']));
   late final _priceCtrl = TextEditingController(
     text: _toDouble(widget.existing?['unit_price']).toStringAsFixed(2),
   );
@@ -925,6 +1045,25 @@ class _ProductFormDialogState extends State<_ProductFormDialog> {
     super.dispose();
   }
 
+  String _cleanItemName(dynamic value) {
+    var text = toStr(value)
+        .replaceAll('️', '')
+        .replaceAll('–', '-')
+        .replaceAll('—', '-')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    text = text.replaceFirst(RegExp(r'\s*-\s+.*$'), '').trim();
+    text = text.replaceFirst(RegExp(r'\s+!\s*.*$'), '').trim();
+
+    text = text.replaceFirst(RegExp(r'\s+is the\s+.*$', caseSensitive: false), '').trim();
+    text = text.replaceFirst(RegExp(r'\s+perfect for\s+.*$', caseSensitive: false), '').trim();
+    text = text.replaceFirst(RegExp(r'\s+great for\s+.*$', caseSensitive: false), '').trim();
+    text = text.replaceFirst(RegExp(r'\s+ideal for\s+.*$', caseSensitive: false), '').trim();
+    text = text.replaceFirst(RegExp(r'\s+by\s+.*$', caseSensitive: false), '').trim();
+
+    return text.trim();
+  }
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -1174,7 +1313,7 @@ class _ProductUnitsDialogState extends State<_ProductUnitsDialog> {
   }
 
   String get _productCode => _toStr(widget.product['product_code']).toUpperCase();
-  String get _description => _toStr(widget.product['item_description']).trim();
+  String get _description => cleanItemName(widget.product['item_description']);
 
   @override
   void initState() {

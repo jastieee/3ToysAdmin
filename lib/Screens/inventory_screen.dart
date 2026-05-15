@@ -208,7 +208,7 @@ class _InventoryScreenState extends State<InventoryScreen>
 
     return q.isEmpty ||
         toStr(r['product_code']).toLowerCase().contains(q) ||
-        toStr(r['item_description']).toLowerCase().contains(q);
+        cleanItemName(r['item_description']).toLowerCase().contains(q);
   }).toList();
 
   // ── Pagination ──────────────────────────────────────────────────────────
@@ -361,7 +361,9 @@ class _InventoryScreenState extends State<InventoryScreen>
     }
 
     final code = toStr(item['product_code']);
-    final desc = toStr(item['item_description']).trim();
+    final desc = cleanItemName(
+      toStr(item['item_description']),
+    );
 
     final ok = await showDialog<bool>(
       context: context,
@@ -1546,8 +1548,8 @@ class _WhTableRow extends StatelessWidget {
           Expanded(
             flex: 5,
             child: Text(
-              toStr(item['item_description']).trim(),
-              style: TextStyle(color: _textHi, fontSize: 13),
+                cleanItemName(item['item_description']),
+                style: TextStyle(color: _textHi, fontSize: 13),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -1634,7 +1636,7 @@ class _WhCard extends StatelessWidget {
     final cost = toDouble(item['total_cost']);
     final isLow = qty <= 10;
     final code = toStr(item['product_code']);
-    final desc = toStr(item['item_description']).trim();
+    final desc = cleanItemName(item['item_description']);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1775,7 +1777,7 @@ class _StTableRow extends StatelessWidget {
           Expanded(
             flex: 5,
             child: Text(
-              toStr(item['item_description']).trim(),
+                cleanItemName(item['item_description']),
               style: TextStyle(color: _textHi, fontSize: 13),
               overflow: TextOverflow.ellipsis,
             ),
@@ -1872,7 +1874,7 @@ class _StCard extends StatelessWidget {
     final asOf = asOfRaw.length >= 10 ? asOfRaw.substring(0, 10) : asOfRaw;
     final isLow = qty <= 10;
     final code = toStr(item['product_code']);
-    final desc = toStr(item['item_description']).trim();
+    final desc = cleanItemName(item['item_description']);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -2051,6 +2053,57 @@ class _StockFormDialogState extends State<_StockFormDialog> {
           ? _storeId
           : toInt(widget.existing?['store_id']);
     }
+
+    final existingCode = _codeCtrl.text.trim();
+    if (existingCode.isNotEmpty) {
+      _loadProductUom(existingCode);
+    }
+  }
+
+  Future<void> _loadProductUom(String productCode) async {
+    final code = productCode.trim().toUpperCase();
+
+    if (code.isEmpty) {
+      setState(() {
+        _selectedUom = 'PCS';
+        _uomList = [
+          {'unit_name': 'PCS', 'conversion_qty': 1}
+        ];
+      });
+      return;
+    }
+
+    try {
+      final url = Uri.parse('${ENV.PRODUCT_UNITS_URL}?product_code=$code');
+      final res = await http.get(url);
+
+      final data = jsonDecode(res.body);
+      final units = (data['units'] as List?)
+          ?.map((e) => Map<String, dynamic>.from(e as Map))
+          .toList() ??
+          [];
+
+      if (!mounted) return;
+
+      setState(() {
+        _uomList = units.isEmpty
+            ? [
+          {'unit_name': 'PCS', 'conversion_qty': 1}
+        ]
+            : units;
+
+        _selectedUom = toStr(_uomList.first['unit_name']).toUpperCase();
+      });
+    } catch (_) {
+      if (!mounted) return;
+
+      setState(() {
+        _selectedUom = 'PCS';
+        _uomList = [
+          {'unit_name': 'PCS', 'conversion_qty': 1}
+        ];
+      });
+    }
   }
 
   @override
@@ -2217,14 +2270,21 @@ class _StockFormDialogState extends State<_StockFormDialog> {
                   const SizedBox(height: 16),
                   const _Label('Product Code *'),
                   const SizedBox(height: 6),
-                  _Field(
-                    controller: _codeCtrl,
-                    hint: 'e.g. 20001',
-                    icon: Icons.qr_code_rounded,
-                    readOnly: _isEdit,
-                    keyType: TextInputType.text,
-                    validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  Focus(
+                    onFocusChange: (hasFocus) {
+                      if (!hasFocus) {
+                        _loadProductUom(_codeCtrl.text);
+                      }
+                    },
+                    child: _Field(
+                      controller: _codeCtrl,
+                      hint: 'e.g. 20001',
+                      icon: Icons.qr_code_rounded,
+                      readOnly: _isEdit,
+                      keyType: TextInputType.text,
+                      validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -2585,7 +2645,25 @@ class _SearchBar extends StatelessWidget {
   );
 }
 
-class _Field extends StatelessWidget {
+String cleanItemName(dynamic value) {
+  var text = toStr(value)
+      .replaceAll('️', '')
+      .replaceAll('–', '-')
+      .replaceAll('—', '-')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  text = text.replaceFirst(RegExp(r'\s*-\s+.*$'), '').trim();
+  text = text.replaceFirst(RegExp(r'\s+!\s*.*$'), '').trim();
+
+  text = text.replaceFirst(RegExp(r'\s+is the\s+.*$', caseSensitive: false), '').trim();
+  text = text.replaceFirst(RegExp(r'\s+perfect for\s+.*$', caseSensitive: false), '').trim();
+  text = text.replaceFirst(RegExp(r'\s+great for\s+.*$', caseSensitive: false), '').trim();
+  text = text.replaceFirst(RegExp(r'\s+ideal for\s+.*$', caseSensitive: false), '').trim();
+  text = text.replaceFirst(RegExp(r'\s+by\s+.*$', caseSensitive: false), '').trim();
+
+  return text.trim();
+}class _Field extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
   final IconData icon;
