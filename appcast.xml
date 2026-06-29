@@ -8,10 +8,10 @@
       <description>Initial release.</description>
       <pubDate>Mon, 29 Jun 2026 00:00:00 +0800</pubDate>
       <enclosure
-        url="https://github.com/jastieee/3ToysAdmin/releases/download/v1.0.1/three_e_toys.exe"
-        sparkle:version="1.0.1"
-        sparkle:os="windows"
-        type="application/octet-stream" />
+  url="https://github.com/jastieee/3ToysAdmin/releases/download/v1.0.1/three_e_toys_windows.zip"
+  sparkle:version="1.0.1"
+  sparkle:os="windows"
+  type="application/zip" />
     </item>
 
     <item>
