@@ -26,6 +26,12 @@ dependencies:
   excel: ^4.0.6
   csv: ^8.0.0
   share_plus: ^12.0.2
+  permission_handler: ^11.3.1
+  syncfusion_flutter_xlsio: ^29.2.11
+#  syncfusion_officechart: ^29.2.11
+  archive: ^3.6.1
+  upgrader: ^13.5.0
+
 
 flutter_launcher_icons:
   image_path: "assets/logo.png"

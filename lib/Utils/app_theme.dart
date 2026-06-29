@@ -46,6 +46,23 @@ class AppTheme {
   Color get orange  => AppColors.orange;
   Color get cyan    => AppColors.cyan;
 
+  Color get chipBg => isDark
+      ? const Color(0xFF1E2742)
+      : const Color(0xFFEEF2FF);
+
+  Color get chipBorder => isDark
+      ? const Color(0xFF3A4570)
+      : const Color(0xFFC7D2FE);
+
+  Color get chipText => isDark
+      ? const Color(0xFFAAB8FF)
+      : const Color(0xFF3949AB);
+
+  Color get chipDanger => isDark
+      ? const Color(0xFFFF7B7B)
+      : const Color(0xFFC0392B);
+
+  // ← these were outside the class due to the stray } above
   Color get rowAlt => isDark
       ? const Color(0x14FFFFFF)
       : const Color(0xFFF9FAFB);
@@ -59,17 +76,16 @@ class AppTheme {
       : const Color(0xFFFFFFFF);
 
   double get selectedOpacity => isDark ? 0.16 : 0.08;
-  double get tintOpacity => isDark ? 0.14 : 0.08;
-}
+  double get tintOpacity     => isDark ? 0.14 : 0.08;
+} // ← the ONE closing brace for AppTheme
 
 // ── Global notifier — import this everywhere ─────────
 class ThemeNotifier extends ValueNotifier<bool> {
-  ThemeNotifier() : super(false); // false = light mode
+  ThemeNotifier() : super(false);
 
   bool get isDark => value;
   void toggle()   => value = !value;
   AppTheme get theme => AppTheme(isDark);
 }
 
-// Single global instance
 final themeNotifier = ThemeNotifier();
